@@ -1,0 +1,138 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Modbus enum values (snapshot) > ModbusTransformation values match snapshot 1`] = `
+{
+  "560": "Undefined",
+  "561": "Int16",
+  "562": "Int32",
+  "563": "UInt16",
+  "564": "UInt32",
+  "565": "Byte",
+  "566": "Float",
+  "567": "Boolean",
+  "568": "BooleanAsByte",
+  "569": "String",
+  "570": "Blob",
+  "571": "Int64",
+  "572": "Double",
+  "573": "FloatWithTimestamp",
+  "574": "UInt64",
+  "575": "Mod10Size2",
+  "576": "Mod10Size3",
+  "577": "Mod10Size4",
+  "Blob": 570,
+  "Boolean": 567,
+  "BooleanAsByte": 568,
+  "Byte": 565,
+  "Double": 572,
+  "Float": 566,
+  "FloatWithTimestamp": 573,
+  "Int16": 561,
+  "Int32": 562,
+  "Int64": 571,
+  "Mod10Size2": 575,
+  "Mod10Size3": 576,
+  "Mod10Size4": 577,
+  "String": 569,
+  "UInt16": 563,
+  "UInt32": 564,
+  "UInt64": 574,
+  "Undefined": 560,
+}
+`;
+
+exports[`Modbus enum values (snapshot) > defaults match snapshot 1`] = `
+{
+  "active": true,
+  "mode": "InputPoll",
+  "oldNewComparison": true,
+  "pollGroup": "_Modbus_Poll_1s",
+  "pollInterval": 1000,
+  "subindex": 0,
+}
+`;
+
+exports[`Modbus enum values (snapshot) > function codes per mode match snapshot 1`] = `
+{
+  "IOPoll": [
+    1,
+    3,
+  ],
+  "IOSingleQuery": [
+    1,
+    3,
+  ],
+  "IOSpont": [
+    23,
+  ],
+  "InputPoll": [
+    1,
+    2,
+    3,
+    4,
+    7,
+    24,
+  ],
+  "InputSingleQuery": [
+    1,
+    2,
+    3,
+    4,
+    7,
+    24,
+  ],
+  "InputSpont": [
+    5,
+    6,
+    15,
+    16,
+    23,
+  ],
+  "Output": [
+    5,
+    6,
+    15,
+    16,
+    23,
+  ],
+  "OutputSingle": [
+    6,
+    16,
+  ],
+}
+`;
+
+exports[`Modbus enum values (snapshot) > modes map to address directions 1`] = `
+{
+  "IOPoll": 7,
+  "IOSingleQuery": 8,
+  "IOSpont": 6,
+  "InputPoll": 4,
+  "InputSingleQuery": 3,
+  "InputSpont": 2,
+  "Output": 1,
+  "OutputSingle": 5,
+}
+`;
+
+exports[`Modbus enum values (snapshot) > transformation names match snapshot 1`] = `
+{
+  "blob": 570,
+  "boolean": 567,
+  "booleanAsByte": 568,
+  "byte": 565,
+  "double": 572,
+  "float": 566,
+  "floatWithTimestamp": 573,
+  "int16": 561,
+  "int32": 562,
+  "int64": 571,
+  "mod10Size2": 575,
+  "mod10Size3": 576,
+  "mod10Size4": 577,
+  "string": 569,
+  "uint16": 563,
+  "uint32": 564,
+  "uint64": 574,
+}
+`;
