@@ -18,8 +18,12 @@ export abstract class BaseConnection {
   /** WinCC OA manager instance */
   protected winccoa: WinccoaManager;
 
-  constructor() {
-    this.winccoa = new WinccoaManager();
+  /**
+   * @param winccoa - Shared WinCC OA manager (e.g. context.winccoa). If omitted,
+   *                  a new WinccoaManager is created (previous behaviour).
+   */
+  constructor(winccoa?: WinccoaManager) {
+    this.winccoa = winccoa ?? new WinccoaManager();
   }
 
   /**
