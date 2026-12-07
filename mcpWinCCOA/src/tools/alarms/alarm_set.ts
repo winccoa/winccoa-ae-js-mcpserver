@@ -12,7 +12,7 @@ import type { ServerContext } from '../../types/index.js';
 /**
  * Alarm Direction
  */
-enum AlarmDirection {
+export enum AlarmDirection {
   /** Ascending: Higher values trigger higher severity alarms */
   ASC = 'ASC',
   /** Descending: Lower values trigger higher severity alarms */
@@ -39,8 +39,32 @@ interface AlarmConfigRequest {
   thresholds?: number[];
   /** Custom alarm classes (optional, uses defaults if not provided) */
   alarmClasses?: string[];
+  /**
+   * Alarm texts. Analog: one per range, lowest range first (thresholds.length + 1).
+   * Binary: [text for FALSE, text for TRUE].
+   */
+  texts?: string[];
+  /** Hysteresis for analog alarms: one value for all thresholds, or one per threshold */
+  hysteresis?: number | number[];
   /** Force update even if alert already exists */
   force?: boolean;
+}
+
+/**
+ * Hysteresis type of an alert range (_alert_hdl.<range>._hyst_type)
+ */
+const DPATTR_HYST_VALUE = 1;
+
+/**
+ * Options for the ranges of an analog alert
+ */
+export interface AnalogAlertOptions {
+  /** Custom alarm classes */
+  alarmClasses?: string[];
+  /** One text per range, lowest range first */
+  texts?: string[];
+  /** One value for all thresholds, or one per threshold (in the order given) */
+  hysteresis?: number | number[];
 }
 
 /**
@@ -72,61 +96,204 @@ async function configureBinaryAlert(
   winccoa: any,
   dpe: string,
   direction: AlarmDirection,
-  alarmClass: string = 'alert.'
+  alarmClass: string = 'alert.',
+  texts?: string[]
 ): Promise<void> {
   console.log(`🔔 Configuring binary alert for ${dpe}, direction: ${direction}`);
 
   // ok_range: TRUE when DESC (alarm on FALSE), FALSE when ASC (alarm on TRUE)
   const okRange = direction === AlarmDirection.DESC;
 
-  await winccoa.dpSetWait(
-    [
-      `${dpe}:_alert_hdl.._type`,
-      `${dpe}:_alert_hdl.._class`,
-      `${dpe}:_alert_hdl.._ok_range`,
-      `${dpe}:_alert_hdl.._active`
-    ],
-    [
-      DpConfigType.DPCONFIG_ALERT_BINARYSIGNAL,
-      alarmClass,
-      okRange,
-      true
-    ]
-  );
+  const dpes = [
+    `${dpe}:_alert_hdl.._type`,
+    `${dpe}:_alert_hdl.._class`,
+    `${dpe}:_alert_hdl.._ok_range`
+  ];
+  const values: any[] = [
+    DpConfigType.DPCONFIG_ALERT_BINARYSIGNAL,
+    alarmClass,
+    okRange
+  ];
+
+  if (texts !== undefined) {
+    dpes.push(`${dpe}:_alert_hdl.._text0`, `${dpe}:_alert_hdl.._text1`);
+    values.push(texts[0], texts[1]);
+  }
+
+  dpes.push(`${dpe}:_alert_hdl.._active`);
+  values.push(true);
+
+  await winccoa.dpSetWait(dpes, values);
 
   console.log(`✓ Binary alert configured for ${dpe}`);
 }
 
 /**
- * Configure an analog alert (for numeric datapoint elements)
+ * Select the alarm class of each alarm range, lowest range first.
+ *
+ * With exactly one class per threshold, the classes are used in the order given.
+ * Otherwise the classes are picked from a three-entry list ordered like the defaults
+ * (ASC: information, warning, alert; DESC: alert, warning, information): ASC uses the
+ * last `count` entries, DESC the first `count` entries.
+ *
+ * @param count - Number of alarm ranges (= number of thresholds)
+ * @param direction - Alarm direction
+ * @param alarmClasses - Custom alarm classes (optional)
+ * @returns One alarm class per alarm range, lowest range first
  */
-async function configureAnalogAlert(
-  winccoa: any,
-  dpe: string,
+export function selectAlarmClasses(
+  count: number,
+  direction: AlarmDirection,
+  alarmClasses?: string[]
+): string[] {
+  if (alarmClasses && alarmClasses.length === count) {
+    return [...alarmClasses];
+  }
+
+  const classes = alarmClasses && alarmClasses.length > 0
+    ? alarmClasses
+    : DEFAULT_ALARM_CLASSES[direction];
+
+  const selected: string[] = [];
+  for (let k = 0; k < count; k++) {
+    const index = direction === AlarmDirection.ASC ? 3 - count + k : k;
+    selected.push(classes[index] || classes[direction === AlarmDirection.ASC ? classes.length - 1 : 0]!);
+  }
+  return selected;
+}
+
+/**
+ * Build the attribute list for the ranges of an analog alert.
+ *
+ * n thresholds give n+1 ranges. ASC: range 1 is the normal range, ranges 2..n+1 are
+ * alarm ranges; a value equal to a threshold belongs to the upper range.
+ * DESC: ranges 1..n are alarm ranges, range n+1 is the normal range; a value equal to a
+ * threshold belongs to the lower range.
+ *
+ * Hysteresis h at threshold T: a rising value enters the upper range only above T + h,
+ * a falling value enters the lower range only below T - h. WinCC OA expects this as
+ * absolute barriers per range, _hyst_type = 1: a range is entered from below only above
+ * its _l_hyst_limit (= lower limit + h) and from above only below its _u_hyst_limit
+ * (= upper limit - h).
+ *
+ * @returns Parallel lists of config attributes (relative to the DPE) and values
+ */
+export function buildAnalogAlertRanges(
   thresholds: number[],
   dpeType: number,
   direction: AlarmDirection,
-  alarmClasses?: string[]
-): Promise<void> {
-  console.log(`🔔 Configuring analog alert for ${dpe}, thresholds: ${thresholds.join(', ')}, direction: ${direction}`);
-
-  // Validate thresholds
+  options: AnalogAlertOptions = {}
+): { attributes: string[]; values: any[] } {
   if (!thresholds || thresholds.length === 0) {
-    throw new Error(`No thresholds defined for ${dpe}`);
+    throw new Error('No thresholds defined');
   }
 
   if (thresholds.length > 3) {
     throw new Error(`Maximum 3 thresholds allowed, got ${thresholds.length}`);
   }
 
-  // Sort thresholds in ascending order
-  const sortedThresholds = [...thresholds].sort((a, b) => a - b);
+  const n = thresholds.length;
 
-  // Use custom or default alarm classes
-  const classes = alarmClasses || DEFAULT_ALARM_CLASSES[direction];
+  // Per-threshold hysteresis, kept with its threshold while sorting
+  let hysteresis: number[] | undefined;
+  if (options.hysteresis !== undefined) {
+    hysteresis = Array.isArray(options.hysteresis)
+      ? options.hysteresis
+      : thresholds.map(() => options.hysteresis as number);
+    if (hysteresis.length !== n) {
+      throw new Error(`hysteresis must be one number or one value per threshold (${n}), got ${hysteresis.length}`);
+    }
+    if (hysteresis.some(h => !Number.isFinite(h) || h < 0)) {
+      throw new Error('hysteresis values must be zero or positive');
+    }
+  }
 
-  // Get min/max values for the datapoint type
+  const pairs = thresholds
+    .map((t, k) => ({ t, h: hysteresis ? hysteresis[k]! : 0 }))
+    .sort((a, b) => a.t - b.t);
+  const sorted = pairs.map(p => p.t);
+
+  for (let k = 1; k < n; k++) {
+    if (sorted[k] === sorted[k - 1]) {
+      throw new Error(`Thresholds must be distinct, got ${sorted[k]} twice`);
+    }
+    if (hysteresis && pairs[k - 1]!.t + pairs[k - 1]!.h >= pairs[k]!.t - pairs[k]!.h) {
+      throw new Error(
+        `Hysteresis bands of thresholds ${pairs[k - 1]!.t} and ${pairs[k]!.t} overlap; ` +
+        'use smaller hysteresis values'
+      );
+    }
+  }
+
+  if (options.texts !== undefined && options.texts.length !== n + 1) {
+    throw new Error(
+      `texts must have one entry per range (${n + 1} for ${n} threshold${n === 1 ? '' : 's'}), ` +
+      `lowest range first; got ${options.texts.length}`
+    );
+  }
+
+  const classes = selectAlarmClasses(n, direction, options.alarmClasses);
   const [minValue, maxValue] = getMinMaxForType(dpeType);
+  const clamp = (v: number) => Math.min(maxValue, Math.max(minValue, v));
+
+  const attributes: string[] = [];
+  const values: any[] = [];
+  const add = (attribute: string, value: any) => {
+    attributes.push(attribute);
+    values.push(value);
+  };
+
+  for (let i = 1; i <= n + 1; i++) {
+    const lower = i === 1 ? minValue : sorted[i - 2]!;
+    const upper = i > n ? maxValue : sorted[i - 1]!;
+
+    add(`_alert_hdl.${i}._type`, DpAlertRangeType.DPDETAIL_RANGETYPE_MINMAX);
+    add(`_alert_hdl.${i}._l_limit`, lower);
+    add(`_alert_hdl.${i}._u_limit`, upper);
+
+    if (direction === AlarmDirection.ASC) {
+      add(`_alert_hdl.${i}._l_incl`, true);
+      add(`_alert_hdl.${i}._u_incl`, i > n);
+      // Range 1 is the normal range
+      if (i > 1) {
+        add(`_alert_hdl.${i}._class`, classes[i - 2]);
+      }
+    } else {
+      add(`_alert_hdl.${i}._l_incl`, i === 1);
+      add(`_alert_hdl.${i}._u_incl`, true);
+      // Range n+1 is the normal range
+      if (i <= n) {
+        add(`_alert_hdl.${i}._class`, classes[i - 1]);
+      }
+    }
+
+    if (options.texts !== undefined) {
+      add(`_alert_hdl.${i}._text`, options.texts[i - 1]);
+    }
+
+    if (hysteresis) {
+      const lowerHyst = i === 1 ? minValue : clamp(lower + pairs[i - 2]!.h);
+      const upperHyst = i > n ? maxValue : clamp(upper - pairs[i - 1]!.h);
+      add(`_alert_hdl.${i}._hyst_type`, DPATTR_HYST_VALUE);
+      add(`_alert_hdl.${i}._l_hyst_limit`, lowerHyst);
+      add(`_alert_hdl.${i}._u_hyst_limit`, upperHyst);
+    }
+  }
+
+  return { attributes, values };
+}
+
+/**
+ * Configure an analog alert (for numeric datapoint elements)
+ *
+ * @param ranges - Range attributes from buildAnalogAlertRanges()
+ */
+async function configureAnalogAlert(
+  winccoa: any,
+  dpe: string,
+  ranges: { attributes: string[]; values: any[] }
+): Promise<void> {
+  console.log(`🔔 Configuring analog alert for ${dpe}`);
 
   // Create the alert configuration
   await winccoa.dpSetWait(
@@ -140,85 +307,8 @@ async function configureAnalogAlert(
     ]
   );
 
-  // Create ranges (n thresholds = n+1 ranges)
-  const dpes: string[] = [];
-  const values: any[] = [];
-
-  for (let i = 1; i <= sortedThresholds.length + 1; i++) {
-    // Range Type
-    dpes.push(`${dpe}:_alert_hdl.${i}._type`);
-    values.push(DpAlertRangeType.DPDETAIL_RANGETYPE_MINMAX);
-
-    // Lower Limit
-    dpes.push(`${dpe}:_alert_hdl.${i}._l_limit`);
-    values.push(i === 1 ? minValue : sortedThresholds[i - 2]);
-
-    // Upper Limit
-    dpes.push(`${dpe}:_alert_hdl.${i}._u_limit`);
-    values.push(i > sortedThresholds.length ? maxValue : sortedThresholds[i - 1]);
-
-    // ASC Direction
-    if (direction === AlarmDirection.ASC) {
-      dpes.push(`${dpe}:_alert_hdl.${i}._l_incl`);
-      values.push(true);
-
-      dpes.push(`${dpe}:_alert_hdl.${i}._u_incl`);
-      values.push(i <= sortedThresholds.length ? false : true);
-
-      // Alarm class (not for first range in ASC)
-      if (i > 1) {
-        dpes.push(`${dpe}:_alert_hdl.${i}._class`);
-
-        // Select the appropriate alarm class based on number of thresholds
-        let classIndex: number;
-        switch (sortedThresholds.length) {
-          case 3:
-            classIndex = i - 2; // 0, 1, 2
-            break;
-          case 2:
-            classIndex = i - 1; // 1, 2
-            break;
-          case 1:
-            classIndex = 2; // alert
-            break;
-          default:
-            classIndex = 2;
-        }
-        values.push(classes[classIndex] || classes[classes.length - 1]);
-      }
-    }
-    // DESC Direction
-    else {
-      dpes.push(`${dpe}:_alert_hdl.${i}._l_incl`);
-      values.push(i === 1 ? true : false);
-
-      dpes.push(`${dpe}:_alert_hdl.${i}._u_incl`);
-      values.push(true);
-
-      // Alarm class (not for last range in DESC)
-      if (i <= sortedThresholds.length) {
-        dpes.push(`${dpe}:_alert_hdl.${i}._class`);
-
-        // Select the appropriate alarm class
-        let classIndex: number;
-        switch (sortedThresholds.length) {
-          case 1:
-            classIndex = 0; // alert
-            break;
-          case 2:
-          case 3:
-            classIndex = i - 1; // 0, 1, 2
-            break;
-          default:
-            classIndex = 0;
-        }
-        values.push(classes[classIndex] || classes[0]);
-      }
-    }
-  }
-
-  // Set all parameters
-  await winccoa.dpSetWait(dpes, values);
+  // Set all range parameters
+  await winccoa.dpSetWait(ranges.attributes.map(a => `${dpe}:${a}`), ranges.values);
 
   // Activate the alert configuration
   await winccoa.dpSetWait(`${dpe}:_alert_hdl.._active`, true);
@@ -283,7 +373,15 @@ export function registerTools(server: any, context: ServerContext): number {
     - ASC (ascending): ['information.', 'warning.', 'alert.']
     - DESC (descending): ['alert.', 'warning.', 'information.']
 
-    Custom alarm classes can be provided via the alarmClasses parameter.
+    Custom alarm classes can be provided via the alarmClasses parameter. With one class per
+    threshold, the classes are applied to the alarm ranges in that order, lowest range first.
+
+    Optional per-range settings:
+    - texts: alarm text of each range (shown in the alarm list). Analog: one per range including
+      the normal range, lowest range first (thresholds + 1 entries). Binary: [text for FALSE, text for TRUE].
+    - hysteresis: dead band around each threshold in engineering units (one number for all thresholds,
+      or one per threshold) so a value that fluctuates around a threshold does not raise and clear
+      the alarm repeatedly. With threshold 80 and hysteresis 2 the alarm comes above 82 and goes below 78.
 
     Examples:
 
@@ -315,6 +413,23 @@ export function registerTools(server: any, context: ServerContext): number {
       "alarmClasses": ["low.", "critical.", "emergency."]
     }
 
+    With range texts, one class per threshold and hysteresis:
+    {
+      "dpe": "System1:Motor.Current",
+      "direction": "ASC",
+      "thresholds": [105, 115],
+      "alarmClasses": ["warning.", "alert."],
+      "texts": ["OK", "Motor current high", "Motor overcurrent"],
+      "hysteresis": 2
+    }
+
+    Binary alarm with texts:
+    {
+      "dpe": "System1:Motor.Trip",
+      "direction": "ASC",
+      "texts": ["OK", "Motor trip"]
+    }
+
     CAUTION: Alarm configurations directly affect production monitoring. Use with care.
     `,
     {
@@ -323,7 +438,17 @@ export function registerTools(server: any, context: ServerContext): number {
           dpe: z.string().describe('Datapoint element name (e.g., System1:MyTag.)'),
           direction: z.enum(['ASC', 'DESC']).describe('Alarm direction: ASC (ascending) or DESC (descending)'),
           thresholds: z.array(z.number()).optional().describe('Thresholds for analog alarms (1-3 values)'),
-          alarmClasses: z.array(z.string()).optional().describe('Custom alarm classes (optional)'),
+          alarmClasses: z.array(z.string()).optional().describe(
+            'Custom alarm classes (optional). One per threshold, lowest alarm range first; or three entries ordered like the defaults'
+          ),
+          texts: z.array(z.string()).optional().describe(
+            'Alarm texts (optional). Analog: one per range including the normal range, lowest range first ' +
+            '(thresholds + 1 entries). Binary: [text for FALSE, text for TRUE]'
+          ),
+          hysteresis: z.union([z.number().nonnegative(), z.array(z.number().nonnegative())]).optional().describe(
+            'Hysteresis for analog alarms (optional), in engineering units: one value for all thresholds or one per threshold. ' +
+            'A rising value enters the upper range above threshold + hysteresis, a falling value leaves it below threshold - hysteresis'
+          ),
           force: z.boolean().optional().describe('Force update even if alert exists')
         }),
         z.string()
@@ -348,6 +473,42 @@ export function registerTools(server: any, context: ServerContext): number {
         const dpeType = getDpeType(winccoa, parsedConfig.dpe);
         console.log(`DPE Type: ${dpeType}`);
 
+        const isBinary = dpeType === DpeType.DPEL_BOOL;
+        const isAnalog = [
+          DpeType.DPEL_CHAR,
+          DpeType.DPEL_INT,
+          DpeType.DPEL_UINT,
+          DpeType.DPEL_LONG,
+          DpeType.DPEL_ULONG,
+          DpeType.DPEL_FLOAT
+        ].includes(dpeType);
+
+        if (!isBinary && !isAnalog) {
+          throw new Error(`Unsupported DPE type: ${dpeType}. Supported types are: BOOL (23), CHAR (19), INT (21), UINT (20), LONG (54), ULONG (58), FLOAT (22)`);
+        }
+
+        // Validate everything before an existing configuration is touched
+        let analogRanges: { attributes: string[]; values: any[] } | undefined;
+        if (isBinary) {
+          if (parsedConfig.texts !== undefined && parsedConfig.texts.length !== 2) {
+            throw new Error(
+              `texts for a binary alarm must be [text for FALSE, text for TRUE], got ${parsedConfig.texts.length} entries`
+            );
+          }
+          if (parsedConfig.hysteresis !== undefined) {
+            throw new Error('hysteresis applies to analog alarms only');
+          }
+        } else {
+          if (!parsedConfig.thresholds || parsedConfig.thresholds.length === 0) {
+            throw new Error('Thresholds are required for analog alarms');
+          }
+          analogRanges = buildAnalogAlertRanges(parsedConfig.thresholds, dpeType, parsedConfig.direction, {
+            alarmClasses: parsedConfig.alarmClasses,
+            texts: parsedConfig.texts,
+            hysteresis: parsedConfig.hysteresis
+          });
+        }
+
         // Check if alert configuration already exists
         const hasConfig = await hasAlertConfig(winccoa, parsedConfig.dpe);
         if (hasConfig && !parsedConfig.force) {
@@ -361,34 +522,18 @@ export function registerTools(server: any, context: ServerContext): number {
           await deactivateAlert(winccoa, parsedConfig.dpe);
         }
 
-        // Binary alarm (BOOL)
-        if (dpeType === DpeType.DPEL_BOOL) {
-          const alarmClass = parsedConfig.alarmClasses ? parsedConfig.alarmClasses[0] : 'alert.';
-          await configureBinaryAlert(winccoa, parsedConfig.dpe, parsedConfig.direction, alarmClass);
-        }
-        // Analog alarm (numeric)
-        else if ([
-          DpeType.DPEL_CHAR,
-          DpeType.DPEL_INT,
-          DpeType.DPEL_UINT,
-          DpeType.DPEL_LONG,
-          DpeType.DPEL_ULONG,
-          DpeType.DPEL_FLOAT
-        ].includes(dpeType)) {
-          if (!parsedConfig.thresholds || parsedConfig.thresholds.length === 0) {
-            throw new Error('Thresholds are required for analog alarms');
-          }
-          await configureAnalogAlert(
-            winccoa,
-            parsedConfig.dpe,
-            parsedConfig.thresholds,
-            dpeType,
+        let appliedClasses: string[];
+        if (isBinary) {
+          const alarmClass = parsedConfig.alarmClasses ? parsedConfig.alarmClasses[0]! : 'alert.';
+          await configureBinaryAlert(winccoa, parsedConfig.dpe, parsedConfig.direction, alarmClass, parsedConfig.texts);
+          appliedClasses = [alarmClass];
+        } else {
+          await configureAnalogAlert(winccoa, parsedConfig.dpe, analogRanges!);
+          appliedClasses = selectAlarmClasses(
+            parsedConfig.thresholds!.length,
             parsedConfig.direction,
             parsedConfig.alarmClasses
           );
-        }
-        else {
-          throw new Error(`Unsupported DPE type: ${dpeType}. Supported types are: BOOL (23), CHAR (19), INT (21), UINT (20), LONG (54), ULONG (58), FLOAT (22)`);
         }
 
         console.log('========================================');
@@ -400,7 +545,9 @@ export function registerTools(server: any, context: ServerContext): number {
           message: 'Alarm configuration set successfully',
           direction: parsedConfig.direction,
           thresholds: parsedConfig.thresholds || null,
-          alarmClasses: parsedConfig.alarmClasses || DEFAULT_ALARM_CLASSES[parsedConfig.direction]
+          alarmClasses: appliedClasses,
+          texts: parsedConfig.texts ?? null,
+          hysteresis: parsedConfig.hysteresis ?? null
         });
 
       } catch (error) {
