@@ -26,6 +26,7 @@ This Model Context Protocol (MCP) server connects AI assistants to WinCC OA SCAD
 - **Dashboards**: `dashboards/dashboard`, `dashboards/widget`
 - **OPC UA**: `opcua/opcua_connection`, `opcua/opcua_address`
 - **MQTT**: `mqtt/mqtt_connection`
+- **Modbus**: `modbus/modbus_address`
 
 **Note**: Icon tools (`icons/icon`) create/delete SVG files but don't modify SCADA data.
 

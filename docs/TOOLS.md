@@ -196,6 +196,54 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
     - `driverNumber` - MQTT driver number (optional, auto-detected)
     - `oldNewComparison` - Enable old/new value comparison (optional, default: true)
 
+### Modbus Tools
+
+**`modbus/modbus_address`** - Modbus/TCP address configuration (WCCOAmod)
+
+- `modbus-add-address-config` - Map a datapoint element to a Modbus register or coil
+  - Uses an existing Modbus connection datapoint of type `_Mod_Plc` (e.g. `_Mod_Plc_1`); its `PlcNumber`
+    goes into the reference `M.<PlcNumber>.<FunctionCode>.<Address>`
+  - Sets `_distrib` (driver number) and `_address` in one call
+  - Driver number is read from `<connection>.DrvNumber` (set by the driver once it has used the connection)
+    unless given
+  - Creates the poll group (`_PollGroup`) for polled modes if it does not exist
+  - **Parameters:**
+    - `dpeName` - Full datapoint element name (required)
+    - `connectionName` - `_Mod_Plc` datapoint (required)
+    - `functionCode` - Modbus function code (required); allowed per mode:
+      - `InputPoll`, `InputSingleQuery`: 1, 2, 3, 4, 7, 24
+      - `Output`, `InputSpont`: 5, 6, 15, 16, 23
+      - `OutputSingle`: 6, 16
+      - `IOPoll`, `IOSingleQuery`: 1, 3
+      - `IOSpont`: 23
+    - `address` - Register or coil address, 0-65535 (required)
+    - `transformation` - `int16`, `int32`, `int64`, `uint16`, `uint32`, `uint64`, `byte`, `float`,
+      `floatWithTimestamp`, `double`, `boolean`, `booleanAsByte`, `string`, `blob`, `mod10Size2`,
+      `mod10Size3`, `mod10Size4` (required)
+    - `mode` - `InputPoll` (default), `InputSingleQuery`, `InputSpont`, `Output`, `OutputSingle`, `IOPoll`,
+      `IOSingleQuery`, `IOSpont`
+    - `pollGroup` - Poll group for `InputPoll`/`IOPoll` (default `_Modbus_Poll_1s`)
+    - `pollInterval` - Interval in ms when the poll group is created (default 1000)
+    - `subindex` - Bit or element offset (default 0)
+    - `bitCount` - Boolean on registers (FC 3/4/16): number of consecutive bits, 1-16
+    - `length` - String/blob: number of bytes, 1-240 (reference suffix `:<length>`)
+    - `oldNewComparison` - Low-level old/new comparison for inputs (default true)
+    - `active` - Activate the address (default true)
+    - `driverNumber` - WCCOAmod manager number (default: from the connection)
+  - **Example:** 32-bit float from holding registers 10/11, polled every second
+    ```json
+    {
+      "dpeName": "Pump1.Current",
+      "connectionName": "_Mod_Plc_1",
+      "functionCode": 3,
+      "address": 10,
+      "transformation": "float",
+      "pollGroup": "_Poll1s"
+    }
+    ```
+  - Byte and word order of multi-register values is configured per connection (`_Mod_Plc` `ConfigFlags`)
+    or in the `[mod]` config section, not per address
+
 ### Alarm Tools
 
 **`alarms/alarm_set`** - Configure alarm thresholds
@@ -536,7 +584,7 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
 
 ```env
 # Full feature set (all tools)
-TOOLS=datapoints/dp_basic,datapoints/dp_create,datapoints/dp_set,datapoints/dp_types,datapoints/dp_type_create,opcua/opcua_connection,opcua/opcua_address,alarms/alarm_set,alarms/alarm_delete,archive/archive_query,archive/archive_set,archive/archive_delete,common/common_query,common/common_set,common/common_delete,pv_range/pv_range_query,pv_range/pv_range_set,pv_range/pv_range_delete,manager/manager_list,manager/manager_control,manager/manager_add,manager/manager_remove,manager/manager_properties,dashboards/dashboard,dashboards/widget,icons/icon
+TOOLS=datapoints/dp_basic,datapoints/dp_create,datapoints/dp_set,datapoints/dp_types,datapoints/dp_type_create,opcua/opcua_connection,opcua/opcua_address,modbus/modbus_address,alarms/alarm_set,alarms/alarm_delete,archive/archive_query,archive/archive_set,archive/archive_delete,common/common_query,common/common_set,common/common_delete,pv_range/pv_range_query,pv_range/pv_range_set,pv_range/pv_range_delete,manager/manager_list,manager/manager_control,manager/manager_add,manager/manager_remove,manager/manager_properties,dashboards/dashboard,dashboards/widget,icons/icon
 
 # Read-only monitoring (safe for production)
 TOOLS=datapoints/dp_basic,datapoints/dp_types,archive/archive_query,common/common_query,pv_range/pv_range_query,manager/manager_list
@@ -558,6 +606,9 @@ TOOLS=mqtt/mqtt_connection,datapoints/dp_basic
 
 # OPC UA + MQTT integration
 TOOLS=opcua/opcua_connection,opcua/opcua_address,mqtt/mqtt_connection,datapoints/dp_basic
+
+# Modbus/TCP addressing
+TOOLS=modbus/modbus_address,datapoints/dp_basic,datapoints/dp_create
 
 # Alarm and archive configuration
 TOOLS=datapoints/dp_basic,alarms/alarm_set,alarms/alarm_delete,archive/archive_set,archive/archive_delete
