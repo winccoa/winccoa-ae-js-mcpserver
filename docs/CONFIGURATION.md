@@ -61,6 +61,18 @@ RATE_LIMIT_WINDOW_MS=60000
 RATE_LIMIT_MAX=100
 ```
 
+- The limit counts HTTP requests to `/mcp` per client IP, not tool calls only: every tool call is one
+  request, and so are `initialize` and the other protocol messages a client sends.
+- Request 101 within the window is answered with HTTP `429`, a plain-text body ("Too many requests
+  from this IP, please try again later.") and a `Retry-After` header in seconds. It is not a JSON-RPC
+  response, so clients usually report it as a transport error rather than a tool error.
+- 100 per minute fits interactive use. Engineering sessions that create and configure many
+  datapoints exceed it quickly, because `create-datapoint`, `common-set`, `archive-set` and
+  `alarm-set` handle one datapoint element per call (a project with 166 datapoint elements took
+  about 380 calls to create types, datapoints, metadata and archive settings). For such sessions
+  raise `RATE_LIMIT_MAX` (or `RATE_LIMIT_WINDOW_MS`) for the duration of the work, keep the server
+  bound to `127.0.0.1` or behind the IP filter, and set it back afterwards.
+
 ### IP Filtering
 
 ```env
