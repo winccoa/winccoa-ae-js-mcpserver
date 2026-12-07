@@ -36,7 +36,9 @@ For detailed information about MCP prerequisites and setup, refer to the officia
 - JavaScript Manager available
 
 ### Node.js
-- Node.js 24.x LTS or later (Node.js 20 reached end-of-life on 2026-04-30; Node.js 18, 20 and 22 are no longer supported)
+- Node.js 22 LTS (22.12 or later) or Node.js 24 LTS or later
+  - WinCC OA 3.21.7 installs Node.js 22.23.4 for the JavaScript Manager; the server runs on it
+  - Node.js 22 is supported upstream until 2027-04-30; Node.js 18 and 20 are end-of-life and not supported
 - npm (comes with Node.js)
 
 ### Operating System
