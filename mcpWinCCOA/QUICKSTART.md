@@ -143,6 +143,7 @@ Replace `YOUR_TOKEN_HERE` with the token from your `.env` file. Restart your AI 
 | Datapoints | Read, write, create datapoints and types | `datapoints/dp_basic`, `dp_create`, `dp_set`, `dp_types`, `dp_type_create` |
 | OPC UA | Connect to OPC UA servers, browse address space | `opcua/opcua_connection`, `opcua_address` |
 | MQTT | Connect to MQTT brokers, map topics | `mqtt/mqtt_connection` |
+| Modbus | Map datapoint elements to Modbus/TCP registers and coils | `modbus/modbus_address` |
 | Alarms | Configure alarm thresholds | `alarms/alarm_set`, `alarm_delete` |
 | Archives | Query and configure historical data | `archive/archive_query`, `archive_set`, `archive_delete` |
 | Common Config | Set descriptions, aliases, units | `common/common_query`, `common_set`, `common_delete` |
