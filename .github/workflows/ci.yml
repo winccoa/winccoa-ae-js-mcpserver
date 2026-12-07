@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    name: Unit Tests (${{ matrix.os }})
+    name: Unit Tests (${{ matrix.os }}, Node.js ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
 
     strategy:
@@ -18,13 +18,18 @@ jobs:
         # Windows is a first-class target: WinCC OA ships on it, and the build
         # must stay shell-free. Do not drop this leg.
         os: [ubuntu-24.04, windows-latest]
+        node: ['24']
+        include:
+          # Node.js 22 is what WinCC OA 3.21 installs for the JavaScript Manager.
+          - os: ubuntu-24.04
+            node: '22'
 
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
         with:
-          node-version: '24'
+          node-version: ${{ matrix.node }}
           cache: 'npm'
           cache-dependency-path: mcpWinCCOA/package-lock.json
 

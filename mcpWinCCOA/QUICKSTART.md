@@ -8,7 +8,7 @@ This Model Context Protocol (MCP) server connects AI assistants to WinCC OA SCAD
 
 - WinCC OA 3.20 or higher (3.21 required for dashboard tools)
 - WinCC OA JavaScript Manager for Node.js
-- Node.js 24 LTS or later
+- Node.js 22 LTS (22.12 or later) or Node.js 24 LTS or later
 
 ## Setup
 
