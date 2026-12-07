@@ -23,6 +23,9 @@ export * from './drivers/opcua_browse.js';
 // Driver Types - MQTT
 export * from './drivers/mqtt.js';
 
+// Driver Types - Modbus
+export * from './drivers/modbus.js';
+
 // Server Types
 export * from './server/context.js';
 export * from './server/config.js';
