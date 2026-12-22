@@ -52,6 +52,30 @@ exports[`Modbus enum values (snapshot) > defaults match snapshot 1`] = `
 }
 `;
 
+exports[`Modbus enum values (snapshot) > function codes and bit-group function codes match snapshot 1`] = `
+{
+  "all": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    15,
+    16,
+    23,
+    24,
+  ],
+  "bitGroup": [
+    3,
+    4,
+    16,
+    24,
+  ],
+}
+`;
+
 exports[`Modbus enum values (snapshot) > function codes per mode match snapshot 1`] = `
 {
   "IOPoll": [
@@ -99,6 +123,117 @@ exports[`Modbus enum values (snapshot) > function codes per mode match snapshot 
     6,
     16,
   ],
+}
+`;
+
+exports[`Modbus enum values (snapshot) > maximum subindex per function code and transformation matches snapshot 1`] = `
+{
+  "1": {
+    "boolean": 1919,
+  },
+  "15": {
+    "boolean": 1919,
+  },
+  "16": {
+    "blob": 0,
+    "boolean": 1919,
+    "byte": 239,
+    "double": 29,
+    "float": 59,
+    "floatWithTimestamp": 0,
+    "int16": 119,
+    "int32": 59,
+    "int64": 29,
+    "mod10Size2": 0,
+    "mod10Size3": 0,
+    "mod10Size4": 0,
+    "string": 0,
+    "uint16": 119,
+    "uint32": 59,
+    "uint64": 29,
+  },
+  "2": {
+    "boolean": 1919,
+  },
+  "23": {
+    "blob": 0,
+    "boolean": 1919,
+    "byte": 239,
+    "double": 29,
+    "float": 59,
+    "floatWithTimestamp": 0,
+    "int16": 119,
+    "int32": 59,
+    "int64": 29,
+    "string": 0,
+    "uint16": 119,
+    "uint32": 59,
+    "uint64": 29,
+  },
+  "24": {
+    "blob": 0,
+    "boolean": 1919,
+    "byte": 239,
+    "double": 29,
+    "float": 59,
+    "floatWithTimestamp": 0,
+    "int16": 119,
+    "int32": 59,
+    "int64": 29,
+    "string": 0,
+    "uint16": 119,
+    "uint32": 59,
+    "uint64": 29,
+  },
+  "3": {
+    "blob": 0,
+    "boolean": 1919,
+    "byte": 239,
+    "double": 29,
+    "float": 59,
+    "floatWithTimestamp": 0,
+    "int16": 119,
+    "int32": 59,
+    "int64": 29,
+    "mod10Size2": 0,
+    "mod10Size3": 0,
+    "mod10Size4": 0,
+    "string": 0,
+    "uint16": 119,
+    "uint32": 59,
+    "uint64": 29,
+  },
+  "4": {
+    "blob": 0,
+    "boolean": 1919,
+    "byte": 239,
+    "double": 29,
+    "float": 59,
+    "floatWithTimestamp": 0,
+    "int16": 119,
+    "int32": 59,
+    "int64": 29,
+    "mod10Size2": 0,
+    "mod10Size3": 0,
+    "mod10Size4": 0,
+    "string": 0,
+    "uint16": 119,
+    "uint32": 59,
+    "uint64": 29,
+  },
+  "5": {
+    "booleanAsByte": 0,
+  },
+  "6": {
+    "boolean": 15,
+    "byte": 3,
+    "int16": 0,
+    "uint16": 0,
+  },
+  "7": {
+    "boolean": 7,
+    "byte": 0,
+  },
 }
 `;
 

@@ -14,7 +14,10 @@ import {
   MODBUS_TRANSFORMATIONS,
   MODBUS_MODES,
   MODBUS_FUNCTION_CODES_BY_MODE,
-  MODBUS_DEFAULTS
+  MODBUS_DEFAULTS,
+  MODBUS_FUNCTION_CODES,
+  MODBUS_BIT_GROUP_FUNCTION_CODES,
+  MODBUS_MAX_SUBINDEX
 } from '../../../src/types/drivers/modbus.js';
 
 describe('Modbus enum values (snapshot)', () => {
@@ -32,6 +35,14 @@ describe('Modbus enum values (snapshot)', () => {
 
   it('function codes per mode match snapshot', () => {
     expect(MODBUS_FUNCTION_CODES_BY_MODE).toMatchSnapshot();
+  });
+
+  it('function codes and bit-group function codes match snapshot', () => {
+    expect({ all: MODBUS_FUNCTION_CODES, bitGroup: MODBUS_BIT_GROUP_FUNCTION_CODES }).toMatchSnapshot();
+  });
+
+  it('maximum subindex per function code and transformation matches snapshot', () => {
+    expect(MODBUS_MAX_SUBINDEX).toMatchSnapshot();
   });
 
   it('defaults match snapshot', () => {

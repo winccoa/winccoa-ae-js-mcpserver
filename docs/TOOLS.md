@@ -213,7 +213,7 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
     - `functionCode` - Modbus function code (required); allowed per mode:
       - `InputPoll`, `InputSingleQuery`: 1, 2, 3, 4, 7, 24
       - `Output`, `InputSpont`: 5, 6, 15, 16, 23
-      - `OutputSingle`: 6, 16
+      - `OutputSingle`: 6, 16 (boolean transformation only)
       - `IOPoll`, `IOSingleQuery`: 1, 3
       - `IOSpont`: 23
     - `address` - Register or coil address, 0-65535 (required)
@@ -222,10 +222,10 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
       `mod10Size3`, `mod10Size4` (required)
     - `mode` - `InputPoll` (default), `InputSingleQuery`, `InputSpont`, `Output`, `OutputSingle`, `IOPoll`,
       `IOSingleQuery`, `IOSpont`
-    - `pollGroup` - Poll group for `InputPoll`/`IOPoll` (default `_Modbus_Poll_1s`)
+    - `pollGroup` - Poll group for `InputPoll`/`IOPoll` (default `_Modbus_Poll_1s`). Without a system prefix the local system name is added (`System1:_Modbus_Poll_1s`); a poll group of another system must already exist
     - `pollInterval` - Interval in ms when the poll group is created (default 1000)
-    - `subindex` - Bit or element offset (default 0)
-    - `bitCount` - Boolean on registers (FC 3/4/16): number of consecutive bits, 1-16
+    - `subindex` - Bit or element offset (default 0). The maximum depends on transformation and function code, as in the [address panel documentation](https://www.winccoa.com/documentation/WinCCOA/latest/en_US/Treiber_Modbus/modbus_d_address.html) (e.g. int16 119, float 59, double 29 on FC 3/4/16/24; FC 5 0; FC 6 boolean 15). Incompatible combinations are rejected
+    - `bitCount` - Boolean on registers (FC 3/4/16/24): number of consecutive bits, 1-16
     - `length` - String/blob: number of bytes, 1-240 (reference suffix `:<length>`)
     - `oldNewComparison` - Low-level old/new comparison for inputs (default true)
     - `active` - Activate the address (default true)

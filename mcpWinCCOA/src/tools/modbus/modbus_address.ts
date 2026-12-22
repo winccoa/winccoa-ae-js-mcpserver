@@ -11,6 +11,7 @@ import type { ServerContext } from '../../types/index.js';
 import {
   MODBUS_TRANSFORMATIONS,
   MODBUS_MODES,
+  MODBUS_FUNCTION_CODES,
   type ModbusTransformationName,
   type ModbusMode
 } from '../../types/drivers/modbus.js';
@@ -43,7 +44,7 @@ export function registerTools(server: any, context: ServerContext): number {
         4 (input registers), 7 (exception status), 24 (FIFO queue)
       - Output, InputSpont: 5 (single coil), 6 (single register), 15 (multiple coils),
         16 (multiple registers), 23 (read/write registers)
-      - OutputSingle: 6, 16
+      - OutputSingle: 6, 16 (boolean transformation only)
       - IOPoll, IOSingleQuery: 1, 3
       - IOSpont: 23
     - address: Register or coil address (reference number, 0-65535)
@@ -54,11 +55,17 @@ export function registerTools(server: any, context: ServerContext): number {
     Optional parameters:
     - mode: InputPoll (default), InputSingleQuery, InputSpont, Output, OutputSingle, IOPoll,
       IOSingleQuery, IOSpont
-    - pollGroup: Poll group for InputPoll/IOPoll (default "_Modbus_Poll_1s"; created as _PollGroup if missing)
+    - pollGroup: Poll group for InputPoll/IOPoll (default "_Modbus_Poll_1s"; created as _PollGroup if missing).
+      Without a system prefix the local system is used and the name is written as "<System>:_Name";
+      a poll group of another system ("System2:_Poll1s") must already exist.
     - pollInterval: Interval in ms if the poll group is created (default 1000)
     - subindex: Bit or element offset within the block that is read (default 0). For boolean on
-      registers (FC 3/4/16) this is the bit number.
-    - bitCount: Boolean with FC 3/4/16 only: number of consecutive bits (1-16) read as one value
+      registers (FC 3/4/16/24) this is the bit number. The maximum depends on transformation and
+      function code (240-byte frame), e.g. FC 3/4/16/24: boolean 1919, byte 239, int16/uint16 119,
+      int32/uint32/float 59, int64/uint64/double 29, string/blob 0; FC 1/2/15: boolean 1919;
+      FC 5: booleanAsByte 0; FC 6: boolean 15, byte 3, int16/uint16 0; FC 7: boolean 7, byte 0.
+      Combinations not listed are rejected as incompatible.
+    - bitCount: Boolean with FC 3/4/16/24 only: number of consecutive bits (1-16) read as one value
     - length: string/blob only: number of bytes (1-240), appended to the reference as ":<length>"
     - oldNewComparison: Low-level old/new comparison for inputs (default true)
     - active: Activate the address (default true)
@@ -85,17 +92,17 @@ export function registerTools(server: any, context: ServerContext): number {
       functionCode: z
         .number()
         .int()
-        .refine(fc => [1, 2, 3, 4, 5, 6, 7, 15, 16, 23, 24].includes(fc), {
-          message: 'functionCode must be one of 1, 2, 3, 4, 5, 6, 7, 15, 16, 23, 24'
+        .refine(fc => MODBUS_FUNCTION_CODES.includes(fc), {
+          message: `functionCode must be one of ${MODBUS_FUNCTION_CODES.join(', ')}`
         })
-        .describe('Modbus function code (1, 2, 3, 4, 5, 6, 7, 15, 16, 23, 24)'),
+        .describe(`Modbus function code (${MODBUS_FUNCTION_CODES.join(', ')})`),
       address: z.number().int().min(0).max(65535).describe('Register or coil address (0-65535)'),
       transformation: z.enum(TRANSFORMATION_NAMES).describe('Transformation type (e.g. "float", "int16", "boolean")'),
       mode: z.enum(MODE_NAMES).optional().describe('Address mode (default "InputPoll")'),
       pollGroup: z.string().min(1).optional().describe('Poll group for InputPoll/IOPoll (default "_Modbus_Poll_1s")'),
       pollInterval: z.number().int().positive().optional().describe('Interval in ms if the poll group is created (default 1000)'),
-      subindex: z.number().int().min(0).max(1919).optional().describe('Bit or element offset (default 0)'),
-      bitCount: z.number().int().min(1).max(16).optional().describe('Boolean with FC 3/4/16: number of bits (1-16)'),
+      subindex: z.number().int().min(0).max(1919).optional().describe('Bit or element offset (default 0; maximum depends on transformation and function code)'),
+      bitCount: z.number().int().min(1).max(16).optional().describe('Boolean with FC 3/4/16/24: number of bits (1-16)'),
       length: z.number().int().min(1).max(240).optional().describe('string/blob: number of bytes (1-240)'),
       oldNewComparison: z.boolean().optional().describe('Low-level old/new comparison for inputs (default true)'),
       active: z.boolean().optional().describe('Activate the address (default true)'),

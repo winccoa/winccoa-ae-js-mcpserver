@@ -130,8 +130,65 @@ export const MODBUS_INPUT_MODES: readonly ModbusMode[] = [
   'IOSpont'
 ];
 
-/** Register-based function codes that allow a bit group for the boolean transformation */
-export const MODBUS_BIT_GROUP_FUNCTION_CODES: readonly number[] = [3, 4, 16];
+/** All function codes the tool accepts */
+export const MODBUS_FUNCTION_CODES: readonly number[] = Object.values(ModbusFunctionCode).filter(
+  (v): v is number => typeof v === 'number'
+);
+
+/**
+ * Register-based function codes that allow a bit group for the boolean transformation
+ * (FC 3, 4, 16 and 24 are the register FCs listed for boolean in the subindex table, see below)
+ */
+export const MODBUS_BIT_GROUP_FUNCTION_CODES: readonly number[] = [3, 4, 16, 24];
+
+/** Transformations allowed in mode OutputSingle (only the changed bit of a register is written) */
+export const MODBUS_OUTPUT_SINGLE_TRANSFORMATIONS: readonly ModbusTransformationName[] = ['boolean'];
+
+/** Register limits shared by FC 3, 4, 16, 24 (and FC 23, see MODBUS_MAX_SUBINDEX) */
+const REGISTER_FC_MAX_SUBINDEX: Partial<Record<ModbusTransformationName, number>> = {
+  boolean: 1919,
+  byte: 239,
+  int16: 119,
+  uint16: 119,
+  int32: 59,
+  uint32: 59,
+  float: 59,
+  int64: 29,
+  uint64: 29,
+  double: 29,
+  // No subindex (array) support
+  string: 0,
+  blob: 0,
+  // Not in the documented tables: only subindex 0 is accepted
+  floatWithTimestamp: 0
+};
+
+/**
+ * Maximum subindex per function code and transformation. A transformation that is
+ * missing for a function code is not compatible with it.
+ *
+ * Source: WinCC OA documentation, "Modbus/TCP Driver - Periphery Address Panel", section
+ * Subindex (limits follow from the 240-byte Modbus frame and the function code):
+ * https://www.winccoa.com/documentation/WinCCOA/latest/en_US/Treiber_Modbus/modbus_d_address.html
+ * and "Modbus/TCP Driver - Details", section Transformations (FC compatibility):
+ * https://www.winccoa.com/documentation/WinCCOA/latest/en_US/Treiber_Modbus/modbus_d_details.html
+ *
+ * "byte" is transformation 565 (CHAR), the "char" row of the subindex table.
+ * FC 23 is not in either table; it reads/writes registers, so the register limits apply.
+ */
+export const MODBUS_MAX_SUBINDEX: Readonly<Record<number, Partial<Record<ModbusTransformationName, number>>>> = {
+  1: { boolean: 1919 },
+  2: { boolean: 1919 },
+  3: { ...REGISTER_FC_MAX_SUBINDEX, mod10Size2: 0, mod10Size3: 0, mod10Size4: 0 },
+  4: { ...REGISTER_FC_MAX_SUBINDEX, mod10Size2: 0, mod10Size3: 0, mod10Size4: 0 },
+  5: { booleanAsByte: 0 },
+  6: { boolean: 15, byte: 3, int16: 0, uint16: 0 },
+  7: { boolean: 7, byte: 0 },
+  15: { boolean: 1919 },
+  16: { ...REGISTER_FC_MAX_SUBINDEX, mod10Size2: 0, mod10Size3: 0, mod10Size4: 0 },
+  23: { ...REGISTER_FC_MAX_SUBINDEX },
+  24: { ...REGISTER_FC_MAX_SUBINDEX }
+};
 
 // ============================================================================
 // Modbus Interfaces
