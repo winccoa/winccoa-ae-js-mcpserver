@@ -1,11 +1,11 @@
 {
-  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
-  "specVersion": "1.6",
+  "specVersion": "1.7",
   "version": 1,
-  "serialNumber": "urn:uuid:7c6d83b8-b95f-43ce-aaf1-6bc73b0d9c67",
+  "serialNumber": "urn:uuid:e7caf1a3-a21d-4303-9623-2da3a79cc49c",
   "metadata": {
-    "timestamp": "2026-11-09T13:50:56.111Z",
+    "timestamp": "2026-12-22T20:25:20.855Z",
     "tools": {
       "components": [
         {
@@ -17,7 +17,7 @@
           "type": "application",
           "name": "cyclonedx-npm",
           "group": "@cyclonedx",
-          "version": "6.0.1",
+          "version": "7.0.1",
           "author": "Jan Kowalleck",
           "description": "Create CycloneDX Software Bill of Materials (SBOM) from NPM projects.",
           "licenses": [
@@ -59,7 +59,7 @@
           "type": "library",
           "name": "cyclonedx-library",
           "group": "@cyclonedx",
-          "version": "10.4.0",
+          "version": "10.5.1",
           "author": "Jan Kowalleck",
           "description": "Core functionality of CycloneDX for JavaScript (Node.js or WebBrowser).",
           "licenses": [
@@ -1241,8 +1241,8 @@
     {
       "type": "library",
       "name": "cross-spawn",
-      "version": "7.0.6",
-      "bom-ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|cross-spawn@7.0.6",
+      "version": "7.1.2",
+      "bom-ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|cross-spawn@7.1.2",
       "licenses": [
         {
           "license": {
@@ -1251,15 +1251,15 @@
           }
         }
       ],
-      "purl": "pkg:npm/cross-spawn@7.0.6",
+      "purl": "pkg:npm/cross-spawn@7.1.2",
       "externalReferences": [
         {
-          "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.0.6.tgz",
+          "url": "https://registry.npmjs.org/cross-spawn/-/cross-spawn-7.1.2.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "b95d903963f69d6ceccb668ca7c69189b862f5d9731791e0879487681f4e893184c834e2249cb1d2ecb9d505ddc966ed00736e6b85c9cd429c6b73b3294777bc"
+              "content": "f013cadabfac2960bcb038a74702f0ac532ada55d3041c33618101f4b882ce77ccbab3a2e053af41f96add738b186f873dd3125697be93fb3debe02d0c43a03e"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -1343,8 +1343,8 @@
     {
       "type": "library",
       "name": "hono",
-      "version": "4.13.12",
-      "bom-ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|hono@4.13.12",
+      "version": "4.13.28",
+      "bom-ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|hono@4.13.28",
       "licenses": [
         {
           "license": {
@@ -1353,15 +1353,15 @@
           }
         }
       ],
-      "purl": "pkg:npm/hono@4.13.12",
+      "purl": "pkg:npm/hono@4.13.28",
       "externalReferences": [
         {
-          "url": "https://registry.npmjs.org/hono/-/hono-4.13.12.tgz",
+          "url": "https://registry.npmjs.org/hono/-/hono-4.13.28.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "e84d900c073d21c93d4aaefb66b192fdd9365946278bdd5ab9f4f0e8b24aa55ef0f245b9fc6c5551ceb9d053800ce9a5c20dcaf9fecfba7e97955fa96265ba83"
+              "content": "2dab0a3daab664f9154c03998f7ef8b61ee50f5517271dcf97a741986ccc8b5280a0b77d2488910013fc9a5037a0a285e49426543dc4b413148d563a0ad0b0b7"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -4766,12 +4766,12 @@
         "@etm-professional-control/winccoa-mcp-server@1.5.4|ajv@8.20.0",
         "@etm-professional-control/winccoa-mcp-server@1.5.4|content-type@1.0.5",
         "@etm-professional-control/winccoa-mcp-server@1.5.4|cors@2.8.6",
-        "@etm-professional-control/winccoa-mcp-server@1.5.4|cross-spawn@7.0.6",
+        "@etm-professional-control/winccoa-mcp-server@1.5.4|cross-spawn@7.1.2",
         "@etm-professional-control/winccoa-mcp-server@1.5.4|eventsource-parser@3.0.6",
         "@etm-professional-control/winccoa-mcp-server@1.5.4|eventsource@3.0.7",
         "@etm-professional-control/winccoa-mcp-server@1.5.4|@modelcontextprotocol/sdk@1.32.0|express-rate-limit@8.7.0",
         "@etm-professional-control/winccoa-mcp-server@1.5.4|express@5.2.1",
-        "@etm-professional-control/winccoa-mcp-server@1.5.4|hono@4.13.12",
+        "@etm-professional-control/winccoa-mcp-server@1.5.4|hono@4.13.28",
         "@etm-professional-control/winccoa-mcp-server@1.5.4|jose@6.1.3",
         "@etm-professional-control/winccoa-mcp-server@1.5.4|json-schema-typed@8.0.2",
         "@etm-professional-control/winccoa-mcp-server@1.5.4|pkce-challenge@5.0.1",
@@ -5015,7 +5015,7 @@
     {
       "ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|@hono/node-server@2.1.6",
       "dependsOn": [
-        "@etm-professional-control/winccoa-mcp-server@1.5.4|hono@4.13.12"
+        "@etm-professional-control/winccoa-mcp-server@1.5.4|hono@4.13.28"
       ]
     },
     {
@@ -5037,7 +5037,7 @@
       "ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|content-type@1.0.5"
     },
     {
-      "ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|cross-spawn@7.0.6",
+      "ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|cross-spawn@7.1.2",
       "dependsOn": [
         "@etm-professional-control/winccoa-mcp-server@1.5.4|path-key@3.1.1",
         "@etm-professional-control/winccoa-mcp-server@1.5.4|shebang-command@2.0.0",
@@ -5054,7 +5054,7 @@
       ]
     },
     {
-      "ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|hono@4.13.12"
+      "ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|hono@4.13.28"
     },
     {
       "ref": "@etm-professional-control/winccoa-mcp-server@1.5.4|jose@6.1.3"

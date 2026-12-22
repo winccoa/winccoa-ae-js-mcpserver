@@ -79,7 +79,7 @@ Licence summary: MIT (100), ISC (7), BSD-2-Clause (2), BSD-3-Clause (2). All are
 | cookie | 0.7.2 | [MIT](https://opensource.org/license/mit) | no |
 | cookie-signature | 1.2.2 | [MIT](https://opensource.org/license/mit) | no |
 | cors | 2.8.6 | [MIT](https://opensource.org/license/mit) | yes |
-| cross-spawn | 7.0.6 | [MIT](https://opensource.org/license/mit) | no |
+| cross-spawn | 7.1.2 | [MIT](https://opensource.org/license/mit) | no |
 | debug | 4.4.3 | [MIT](https://opensource.org/license/mit) | no |
 | default-browser | 5.4.0 | [MIT](https://opensource.org/license/mit) | no |
 | default-browser-id | 5.0.1 | [MIT](https://opensource.org/license/mit) | no |
@@ -110,7 +110,7 @@ Licence summary: MIT (100), ISC (7), BSD-2-Clause (2), BSD-3-Clause (2). All are
 | gopd | 1.2.0 | [MIT](https://opensource.org/license/mit) | no |
 | has-symbols | 1.1.0 | [MIT](https://opensource.org/license/mit) | no |
 | hasown | 2.0.2 | [MIT](https://opensource.org/license/mit) | no |
-| hono | 4.13.12 | [MIT](https://opensource.org/license/mit) | no |
+| hono | 4.13.28 | [MIT](https://opensource.org/license/mit) | no |
 | http-errors | 2.0.1 | [MIT](https://opensource.org/license/mit) | no |
 | iconv-lite | 0.7.3 | [MIT](https://opensource.org/license/mit) | no |
 | inherits | 2.0.4 | [ISC](https://opensource.org/license/isc-license-txt) | no |
