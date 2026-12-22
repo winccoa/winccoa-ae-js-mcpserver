@@ -4,6 +4,18 @@ All notable changes to the WinCC OA MCP Server are documented here.
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- **Dependency audit:** the CI "Dependency Audit" job (`npm audit --audit-level=high`) failed on new advisories.
+  Production dependencies (transitive, lockfile only; no direct dependency changed): hono 4.13.28
+  (GHSA-4m76-xfj5-7975, GHSA-h7mg-cq63-vhpq and others), cross-spawn 7.1.2 (critical, Windows command injection,
+  GHSA-ghv9-86vm-4v8m and others), semver and http-cache-semantics. Development tooling only:
+  vite (critical, GHSA-p4f5-76q4-ffq7), tar (high, node-tar advisories, removed by moving to
+  `@cyclonedx/cyclonedx-npm` 7.0.1), vitest and `@vitest/coverage-v8` 4.1.12 (GHSA-qxg6-89mg-rqv8),
+  glob, minimatch. `npm audit` reports 0 vulnerabilities.
+
 ## [1.5.4] — 2026-11-23
 
 ### Fixed
