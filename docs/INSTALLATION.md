@@ -5,7 +5,7 @@ Complete setup instructions for the WinCC OA MCP Server.
 ## Prerequisites
 
 - **WinCC OA 3.20** or higher
-- **Node.js 24 LTS** or later installed
+- **Node.js 24 LTS** (recommended) or **Node.js 22 LTS** (22.12 or later, supported because WinCC OA 3.21 installs it)
 - **npm** package manager
 - **Windows 10/11** or **Linux**
 
