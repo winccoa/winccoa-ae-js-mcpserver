@@ -251,10 +251,9 @@ export class ModbusConnection extends BaseConnection {
       _internal: false,
       _lowlevel: oldNewComparison,
       // Number of bits of a boolean bit group ("Bits" field of the address panel); 0 otherwise.
-      // The Modbus docs do not name the attribute; _address.._offset is documented as
-      // "optional address information of the used driver":
-      // https://www.winccoa.com/documentation/WinCCOA/latest/en_US/Notes/dpconfig_address.html
-      // TODO: not yet confirmed with a dpGet on an address created in the Modbus panel.
+      // The Modbus address panel stores it in _address.._offset: paModUpdateDpcFromPanel() in
+      // scripts/libs/modDrvPara.ctl reads the "Bits" spin box (sbBitStringLen) into dpc[10], and
+      // the "modbus" case in scripts/libs/para.ctl writes dpc[10] to _address.._offset (WinCC OA 3.21).
       _offset: params.bitCount ?? 0,
       _active: active
     };
