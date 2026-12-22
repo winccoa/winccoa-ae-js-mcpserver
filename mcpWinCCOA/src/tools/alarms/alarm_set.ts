@@ -55,6 +55,24 @@ interface AlarmConfigRequest {
  */
 const DPATTR_HYST_VALUE = 1;
 
+/** Input limits: at most 3 thresholds give 4 ranges, so 4 texts; binary alerts use 2. */
+export const MAX_ALARM_TEXTS = 4;
+/** Maximum length of one alarm text */
+export const MAX_ALARM_TEXT_LENGTH = 255;
+/** Maximum number of custom alarm classes (one per threshold, or three ordered like the defaults) */
+export const MAX_ALARM_CLASSES = 3;
+/** Maximum length of one alarm class name */
+export const MAX_ALARM_CLASS_LENGTH = 255;
+
+/** Element types that store integers: their limits and hysteresis barriers must be whole numbers */
+const INTEGER_DPE_TYPES: number[] = [
+  DpeType.DPEL_CHAR,
+  DpeType.DPEL_INT,
+  DpeType.DPEL_UINT,
+  DpeType.DPEL_LONG,
+  DpeType.DPEL_ULONG
+];
+
 /**
  * Options for the ranges of an analog alert
  */
@@ -206,6 +224,13 @@ export function buildAnalogAlertRanges(
     if (hysteresis.some(h => !Number.isFinite(h) || h < 0)) {
       throw new Error('hysteresis values must be zero or positive');
     }
+    // Barriers are threshold +/- hysteresis; on an integer element they must be whole numbers
+    if (INTEGER_DPE_TYPES.includes(dpeType) && hysteresis.some(h => !Number.isInteger(h))) {
+      throw new Error(
+        `hysteresis must be a whole number on an integer element (type ${dpeType}), ` +
+        `got ${hysteresis.join(', ')}`
+      );
+    }
   }
 
   const pairs = thresholds
@@ -352,6 +377,29 @@ function getDpeType(winccoa: any, dpe: string): number {
 }
 
 /**
+ * Input schema of one alarm configuration. Also applied to a config passed as a JSON string.
+ */
+const alarmConfigSchema = z.object({
+  dpe: z.string().describe('Datapoint element name (e.g., System1:MyTag.)'),
+  direction: z.enum(['ASC', 'DESC']).describe('Alarm direction: ASC (ascending) or DESC (descending)'),
+  thresholds: z.array(z.number()).max(3).optional().describe('Thresholds for analog alarms (1-3 values)'),
+  alarmClasses: z.array(z.string().max(MAX_ALARM_CLASS_LENGTH)).max(MAX_ALARM_CLASSES).optional().describe(
+    'Custom alarm classes (optional). One per threshold, lowest alarm range first; or three entries ordered like the defaults. ' +
+    'An empty list uses the defaults'
+  ),
+  texts: z.array(z.string().max(MAX_ALARM_TEXT_LENGTH)).max(MAX_ALARM_TEXTS).optional().describe(
+    `Alarm texts (optional, max ${MAX_ALARM_TEXT_LENGTH} characters each). Analog: one per range including the normal range, ` +
+    'lowest range first (thresholds + 1 entries). Binary: [text for FALSE, text for TRUE]'
+  ),
+  hysteresis: z.union([z.number().nonnegative(), z.array(z.number().nonnegative()).max(3)]).optional().describe(
+    'Hysteresis for analog alarms (optional), in engineering units: one value for all thresholds or one per threshold. ' +
+    'A rising value enters the upper range above threshold + hysteresis, a falling value leaves it below threshold - hysteresis. ' +
+    'Must be a whole number on integer elements'
+  ),
+  force: z.boolean().optional().describe('Force update even if alert exists')
+});
+
+/**
  * Register alarm set tools
  * @param server - MCP server instance
  * @param context - Server context with winccoa, configs, etc.
@@ -382,6 +430,10 @@ export function registerTools(server: any, context: ServerContext): number {
     - hysteresis: dead band around each threshold in engineering units (one number for all thresholds,
       or one per threshold) so a value that fluctuates around a threshold does not raise and clear
       the alarm repeatedly. With threshold 80 and hysteresis 2 the alarm comes above 82 and goes below 78.
+      On integer elements (CHAR, INT, UINT, LONG, ULONG) hysteresis must be a whole number.
+
+    The response field alarmClasses lists the classes actually applied, one per alarm range,
+    lowest range first (binary: the single class used), not the input list.
 
     Examples:
 
@@ -433,31 +485,24 @@ export function registerTools(server: any, context: ServerContext): number {
     CAUTION: Alarm configurations directly affect production monitoring. Use with care.
     `,
     {
-      config: z.union([
-        z.object({
-          dpe: z.string().describe('Datapoint element name (e.g., System1:MyTag.)'),
-          direction: z.enum(['ASC', 'DESC']).describe('Alarm direction: ASC (ascending) or DESC (descending)'),
-          thresholds: z.array(z.number()).optional().describe('Thresholds for analog alarms (1-3 values)'),
-          alarmClasses: z.array(z.string()).optional().describe(
-            'Custom alarm classes (optional). One per threshold, lowest alarm range first; or three entries ordered like the defaults'
-          ),
-          texts: z.array(z.string()).optional().describe(
-            'Alarm texts (optional). Analog: one per range including the normal range, lowest range first ' +
-            '(thresholds + 1 entries). Binary: [text for FALSE, text for TRUE]'
-          ),
-          hysteresis: z.union([z.number().nonnegative(), z.array(z.number().nonnegative())]).optional().describe(
-            'Hysteresis for analog alarms (optional), in engineering units: one value for all thresholds or one per threshold. ' +
-            'A rising value enters the upper range above threshold + hysteresis, a falling value leaves it below threshold - hysteresis'
-          ),
-          force: z.boolean().optional().describe('Force update even if alert exists')
-        }),
-        z.string()
-      ])
+      config: z.union([alarmConfigSchema, z.string()])
     },
     async ({ config }: { config: AlarmConfigRequest | string }) => {
       try {
-        // Parse string if needed
-        let parsedConfig: AlarmConfigRequest = typeof config === 'string' ? JSON.parse(config) : config;
+        // Parse string if needed; a JSON string gets the same validation as an object
+        let parsedConfig: AlarmConfigRequest;
+        if (typeof config === 'string') {
+          const result = alarmConfigSchema.safeParse(JSON.parse(config));
+          if (!result.success) {
+            throw new Error(
+              'Invalid config: ' +
+              result.error.issues.map(i => `${i.path.join('.') || 'config'}: ${i.message}`).join('; ')
+            );
+          }
+          parsedConfig = result.data as AlarmConfigRequest;
+        } else {
+          parsedConfig = config;
+        }
 
         console.log('========================================');
         console.log('Setting Alarm Configuration');
@@ -524,7 +569,8 @@ export function registerTools(server: any, context: ServerContext): number {
 
         let appliedClasses: string[];
         if (isBinary) {
-          const alarmClass = parsedConfig.alarmClasses ? parsedConfig.alarmClasses[0]! : 'alert.';
+          // An empty list falls back to the default class, like it does for analog alerts
+          const alarmClass = parsedConfig.alarmClasses?.[0] ?? 'alert.';
           await configureBinaryAlert(winccoa, parsedConfig.dpe, parsedConfig.direction, alarmClass, parsedConfig.texts);
           appliedClasses = [alarmClass];
         } else {

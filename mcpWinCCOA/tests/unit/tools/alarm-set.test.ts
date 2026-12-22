@@ -161,6 +161,48 @@ describe('buildAnalogAlertRanges', () => {
     })).toThrow(/one value per threshold/);
   });
 
+  it('writes hysteresis barriers of DESC thresholds', () => {
+    const m = toMap(buildAnalogAlertRanges([20, 10], DpeType.DPEL_FLOAT, AlarmDirection.DESC, {
+      hysteresis: [2, 1]
+    }));
+    // threshold 10 (hysteresis 1) separates ranges 1 and 2, threshold 20 (hysteresis 2) ranges 2 and 3
+    expect(m['_alert_hdl.1._class']).toBe('alert.');
+    expect(m['_alert_hdl.2._class']).toBe('warning.');
+    expect(m['_alert_hdl.3._class']).toBeUndefined();
+    // falling: the value enters range 2 below 18 and range 1 below 9
+    expect(m['_alert_hdl.3._l_hyst_limit']).toBe(22);
+    expect(m['_alert_hdl.2._u_hyst_limit']).toBe(18);
+    expect(m['_alert_hdl.2._l_hyst_limit']).toBe(11);
+    expect(m['_alert_hdl.1._u_hyst_limit']).toBe(9);
+    expect(m['_alert_hdl.1._l_hyst_limit']).toBe(-3.4e38);
+    expect(m['_alert_hdl.3._u_hyst_limit']).toBe(3.4e38);
+  });
+
+  it('rejects fractional hysteresis on integer elements', () => {
+    for (const type of [DpeType.DPEL_CHAR, DpeType.DPEL_INT, DpeType.DPEL_UINT, DpeType.DPEL_LONG, DpeType.DPEL_ULONG]) {
+      expect(() => buildAnalogAlertRanges([100], type, AlarmDirection.ASC, { hysteresis: 0.5 }))
+        .toThrow(/whole number on an integer element/);
+      expect(() => buildAnalogAlertRanges([100, 120], type, AlarmDirection.DESC, { hysteresis: [2, 1.5] }))
+        .toThrow(/whole number/);
+    }
+  });
+
+  it('accepts whole-number hysteresis on integer elements', () => {
+    const m = toMap(buildAnalogAlertRanges([100, 120], DpeType.DPEL_INT, AlarmDirection.DESC, { hysteresis: 3 }));
+    expect(m['_alert_hdl.1._u_hyst_limit']).toBe(97);
+    expect(m['_alert_hdl.2._l_hyst_limit']).toBe(103);
+    expect(m['_alert_hdl.2._u_hyst_limit']).toBe(117);
+    expect(m['_alert_hdl.3._l_hyst_limit']).toBe(123);
+    for (const v of Object.values(m)) {
+      if (typeof v === 'number') expect(Number.isInteger(v)).toBe(true);
+    }
+  });
+
+  it('accepts fractional hysteresis on float elements', () => {
+    const m = toMap(buildAnalogAlertRanges([10], DpeType.DPEL_FLOAT, AlarmDirection.ASC, { hysteresis: 0.5 }));
+    expect(m['_alert_hdl.2._l_hyst_limit']).toBe(10.5);
+  });
+
   it('rejects duplicate thresholds and more than three thresholds', () => {
     expect(() => buildAnalogAlertRanges([5, 5], DpeType.DPEL_FLOAT, AlarmDirection.ASC)).toThrow(/distinct/);
     expect(() => buildAnalogAlertRanges([1, 2, 3, 4], DpeType.DPEL_FLOAT, AlarmDirection.ASC)).toThrow(/Maximum 3/);
@@ -239,6 +281,20 @@ describe('alarm-set schema', () => {
     }).success).toBe(true);
   });
 
+  it('limits the number and length of texts', () => {
+    const base = { dpe: 'Motor.Current', direction: 'ASC', thresholds: [1, 2, 3] };
+    expect(schema.safeParse({ config: { ...base, texts: ['a', 'b', 'c', 'd'] } }).success).toBe(true);
+    expect(schema.safeParse({ config: { ...base, texts: ['a', 'b', 'c', 'd', 'e'] } }).success).toBe(false);
+    expect(schema.safeParse({ config: { ...base, texts: ['x'.repeat(255), 'b', 'c', 'd'] } }).success).toBe(true);
+    expect(schema.safeParse({ config: { ...base, texts: ['x'.repeat(256), 'b', 'c', 'd'] } }).success).toBe(false);
+  });
+
+  it('limits the number and length of alarm classes', () => {
+    const base = { dpe: 'Motor.Current', direction: 'ASC', thresholds: [1] };
+    expect(schema.safeParse({ config: { ...base, alarmClasses: ['a.', 'b.', 'c.', 'd.'] } }).success).toBe(false);
+    expect(schema.safeParse({ config: { ...base, alarmClasses: ['x'.repeat(256)] } }).success).toBe(false);
+  });
+
   it('rejects negative hysteresis', () => {
     expect(schema.safeParse({
       config: { dpe: 'Motor.Current', direction: 'ASC', thresholds: [105], hysteresis: -1 }
@@ -304,6 +360,39 @@ describe('alarm-set handler', () => {
     expect(result.error).toBe(true);
     expect(result.message).toMatch(/one entry per range/);
     expect(winccoa.dpSetWait).not.toHaveBeenCalled();
+  });
+
+  it('uses the default class for an empty alarmClasses list on a binary alert', async () => {
+    winccoa.dpElementType.mockReturnValue(DpeType.DPEL_BOOL);
+    const result = await call({ dpe: 'Motor.Trip', direction: 'ASC', alarmClasses: [] });
+    expect(result.success).toBe(true);
+    expect(written()['Motor.Trip:_alert_hdl.._class']).toBe('alert.');
+    expect(result.data.alarmClasses).toEqual(['alert.']);
+  });
+
+  it('rejects fractional hysteresis on an integer element without writing', async () => {
+    winccoa.dpElementType.mockReturnValue(DpeType.DPEL_INT);
+    const result = await call({ dpe: 'Tank.Level', direction: 'DESC', thresholds: [10, 20], hysteresis: 0.5 });
+    expect(result.error).toBe(true);
+    expect(result.message).toMatch(/whole number/);
+    expect(winccoa.dpSetWait).not.toHaveBeenCalled();
+  });
+
+  it('applies the input limits to a config passed as a JSON string', async () => {
+    const result = await call(JSON.stringify({
+      dpe: 'Motor.Current', direction: 'ASC', thresholds: [105], texts: ['OK', 'x'.repeat(256)]
+    }));
+    expect(result.error).toBe(true);
+    expect(result.message).toMatch(/Invalid config: texts\.1/);
+    expect(winccoa.dpSetWait).not.toHaveBeenCalled();
+  });
+
+  it('returns the classes actually applied, not the input list', async () => {
+    const result = await call({
+      dpe: 'Tank.Level', direction: 'DESC', thresholds: [10, 20], alarmClasses: ['a.', 'b.', 'c.']
+    });
+    expect(result.success).toBe(true);
+    expect(result.data.alarmClasses).toEqual(['a.', 'b.']);
   });
 
   it('refuses to overwrite an existing alert without force', async () => {
