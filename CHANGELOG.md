@@ -4,7 +4,7 @@ All notable changes to the WinCC OA MCP Server are documented here.
 
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.5.5] — 2026-12-22
 
 ### Security
 
@@ -15,6 +15,8 @@ This project follows [Semantic Versioning](https://semver.org/).
   vite (critical, GHSA-p4f5-76q4-ffq7), tar (high, node-tar advisories, removed by moving to
   `@cyclonedx/cyclonedx-npm` 7.0.1), vitest and `@vitest/coverage-v8` 4.1.12 (GHSA-qxg6-89mg-rqv8),
   glob, minimatch. `npm audit` reports 0 vulnerabilities.
+- **SIOS archive:** the `node_modules` bundled in the SIOS archive contained the affected `cross-spawn` and
+  `hono` versions; the archive built from this release contains the fixed ones.
 
 ## [1.5.4] — 2026-11-23
 
