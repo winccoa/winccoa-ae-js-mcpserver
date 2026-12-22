@@ -337,7 +337,7 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
     - `dpe` - Datapoint element name (required)
 
 **`common/common_set`** - Set common attributes
-- `common-set` - Set one or more common config attributes for a datapoint element
+- `common-set` - Set one or more common config attributes for one datapoint element, or for many in one call
   - **Parameters:**
     - `config.dpe` - Datapoint element name (required)
     - `config.description` - Multi-language description (UTF-8) or string (optional)
@@ -347,6 +347,10 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
   - All parameters are optional and independent (set any combination)
   - Does NOT require existing _common config (auto-created)
   - **IMPORTANT:** Language strings MUST use UTF-8 encoding (.utf8), NOT ISO
+  - **Batch:** `config` can also be an array of such items (at least one). Items are applied in order; each reports its own result and a failing item does not stop the others
+    - Response: `total`, `succeeded`, `failed` and `results` (one entry per item: `dpe`, `success`, `setAttributes` or `error`). If some items failed, the message says how many; if every item failed, the response is an error with the same fields
+    - The whole call must stay within `MCP_MAX_TOOL_INPUT_ELEMENTS` (default 1000, counting array entries and object keys). An item with `dpe`, `description` and `unit` counts 4, so a default server takes about 250 such items per call; a larger call is rejected before anything is set
+    - Pass a batch as a JSON array, not as a JSON string (a string would bypass the input limit and is rejected). A single item may still be a JSON string
 
 **`common/common_delete`** - Delete common attributes
 - `common-delete` - Delete specific common config attributes from a datapoint element
