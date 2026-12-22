@@ -265,6 +265,8 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
       below 78. Bands of neighbouring thresholds must not overlap. On integer elements (CHAR, INT, UINT,
       LONG, ULONG) hysteresis must be a whole number
     - `config.force` - Force update if configuration exists (optional)
+    - `config.acknowledge` - With `force`: acknowledge pending (unacknowledged) states of the existing alert before changing it (optional, default false). Acknowledging is an operator action, so it is never done implicitly: without it, an alert with unacknowledged states is not changed and the tool returns an error
+  - **Updating an existing alert:** the alert is deactivated, changed and activated again. If the update fails, the previous alert is turned back on and the error says so
   - **Default alarm classes:**
     - ASC: ['information.', 'warning.', 'alert.']
     - DESC: ['alert.', 'warning.', 'information.']

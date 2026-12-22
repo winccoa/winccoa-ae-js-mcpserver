@@ -6,33 +6,9 @@
 
 import { z } from 'zod';
 import { createSuccessResponse, createErrorResponse } from '../../utils/helpers.js';
-import { DpConfigType, DpAlertAckType } from '../../types/winccoa/constants.js';
+import { DpConfigType } from '../../types/winccoa/constants.js';
 import type { ServerContext } from '../../types/index.js';
-
-/**
- * Check if an alert configuration exists
- */
-async function hasAlertConfig(winccoa: any, dpe: string): Promise<boolean> {
-  try {
-    const alertType = await winccoa.dpGet(`${dpe}:_alert_hdl.._type`);
-    return alertType !== DpConfigType.DPCONFIG_NONE && alertType !== null && alertType !== undefined;
-  } catch (error) {
-    return false;
-  }
-}
-
-/**
- * Deactivate an alert configuration
- */
-async function deactivateAlert(winccoa: any, dpe: string): Promise<boolean> {
-  try {
-    await winccoa.dpSetWait(`${dpe}:_alert_hdl.._active`, false);
-    return true;
-  } catch (error) {
-    console.error(`Error deactivating alert for ${dpe}:`, error);
-    return false;
-  }
-}
+import { hasAlertConfig, acknowledgeAlert, deactivateAlert } from './alert_helpers.js';
 
 /**
  * Register alarm delete tools
@@ -84,14 +60,11 @@ export function registerTools(server: any, context: ServerContext): number {
 
         // Acknowledge the alert (SINGLE acknowledge type)
         console.log(`🔔 Acknowledging alert for ${dpe}`);
-        await winccoa.dpSetWait(`${dpe}:_alert_hdl.._ack`, DpAlertAckType.DPATTR_ACKTYPE_SINGLE);
+        await acknowledgeAlert(winccoa, dpe);
 
         // Deactivate the alert
         console.log(`🔔 Deactivating alert for ${dpe}`);
-        const deactivated = await deactivateAlert(winccoa, dpe);
-        if (!deactivated) {
-          throw new Error('Failed to deactivate alert');
-        }
+        await deactivateAlert(winccoa, dpe);
 
         // Delete the configuration
         console.log(`🔔 Deleting alert configuration for ${dpe}`);

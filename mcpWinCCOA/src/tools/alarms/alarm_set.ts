@@ -8,6 +8,13 @@ import { z } from 'zod';
 import { createSuccessResponse, createErrorResponse } from '../../utils/helpers.js';
 import { DpConfigType, DpeType, DpAlertRangeType } from '../../types/winccoa/constants.js';
 import type { ServerContext } from '../../types/index.js';
+import {
+  hasAlertConfig,
+  hasUnacknowledgedStates,
+  acknowledgeAlert,
+  deactivateAlert,
+  reactivateAlert
+} from './alert_helpers.js';
 
 /**
  * Alarm Direction
@@ -48,6 +55,8 @@ interface AlarmConfigRequest {
   hysteresis?: number | number[];
   /** Force update even if alert already exists */
   force?: boolean;
+  /** Acknowledge pending states of the existing alert before it is changed (operator action) */
+  acknowledge?: boolean;
 }
 
 /**
@@ -342,29 +351,6 @@ async function configureAnalogAlert(
 }
 
 /**
- * Check if an alert configuration exists
- */
-async function hasAlertConfig(winccoa: any, dpe: string): Promise<boolean> {
-  try {
-    const alertType = await winccoa.dpGet(`${dpe}:_alert_hdl.._type`);
-    return alertType !== DpConfigType.DPCONFIG_NONE && alertType !== null && alertType !== undefined;
-  } catch (error) {
-    return false;
-  }
-}
-
-/**
- * Deactivate an existing alert configuration
- */
-async function deactivateAlert(winccoa: any, dpe: string): Promise<void> {
-  try {
-    await winccoa.dpSetWait(`${dpe}:_alert_hdl.._active`, false);
-  } catch (error) {
-    console.error(`Error deactivating alert for ${dpe}:`, error);
-  }
-}
-
-/**
  * Get the datapoint element type using the official dpElementType() API
  */
 function getDpeType(winccoa: any, dpe: string): number {
@@ -396,7 +382,11 @@ const alarmConfigSchema = z.object({
     'A rising value enters the upper range above threshold + hysteresis, a falling value leaves it below threshold - hysteresis. ' +
     'Must be a whole number on integer elements'
   ),
-  force: z.boolean().optional().describe('Force update even if alert exists')
+  force: z.boolean().optional().describe('Force update even if alert exists'),
+  acknowledge: z.boolean().optional().describe(
+    'With force: acknowledge pending (unacknowledged) states of the existing alert before changing it. ' +
+    'This is an operator action; without it, an alert with unacknowledged states is not changed'
+  )
 });
 
 /**
@@ -488,6 +478,8 @@ export function registerTools(server: any, context: ServerContext): number {
       config: z.union([alarmConfigSchema, z.string()])
     },
     async ({ config }: { config: AlarmConfigRequest | string }) => {
+      // Set once an existing alert has been deactivated, so a failed update can turn it back on
+      let deactivatedDpe: string | undefined;
       try {
         // Parse string if needed; a JSON string gets the same validation as an object
         let parsedConfig: AlarmConfigRequest;
@@ -562,9 +554,21 @@ export function registerTools(server: any, context: ServerContext): number {
           );
         }
 
-        // Deactivate existing configuration if exists
+        // Deactivate existing configuration if exists. WinCC OA refuses the type change while the
+        // alert has unacknowledged states, so they are acknowledged first, but only on request.
         if (hasConfig) {
+          if (await hasUnacknowledgedStates(winccoa, parsedConfig.dpe)) {
+            if (!parsedConfig.acknowledge) {
+              return createErrorResponse(
+                `Alert for ${parsedConfig.dpe} has unacknowledged states; acknowledge first or pass acknowledge: true. ` +
+                'The existing alert was not changed.'
+              );
+            }
+            console.log(`🔔 Acknowledging alert for ${parsedConfig.dpe}`);
+            await acknowledgeAlert(winccoa, parsedConfig.dpe);
+          }
           await deactivateAlert(winccoa, parsedConfig.dpe);
+          deactivatedDpe = parsedConfig.dpe;
         }
 
         let appliedClasses: string[];
@@ -597,11 +601,20 @@ export function registerTools(server: any, context: ServerContext): number {
         });
 
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        let errorMessage = error instanceof Error ? error.message : String(error);
         console.error('========================================');
         console.error('✗ Alarm Configuration Failed');
         console.error('========================================');
         console.error(`Error: ${errorMessage}`);
+
+        // Do not leave the element without alarm handling: turn the previous alert back on
+        if (deactivatedDpe) {
+          const reactivateError = await reactivateAlert(winccoa, deactivatedDpe);
+          errorMessage += reactivateError
+            ? `. Re-activating the previous alert also failed (${reactivateError}); ` +
+              `${deactivatedDpe} has no active alert handling`
+            : `. Alert handling for ${deactivatedDpe} was turned back on`;
+        }
 
         return createErrorResponse(`Failed to set alarm configuration: ${errorMessage}`);
       }
