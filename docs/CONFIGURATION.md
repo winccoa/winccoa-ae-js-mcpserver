@@ -61,6 +61,22 @@ RATE_LIMIT_WINDOW_MS=60000
 RATE_LIMIT_MAX=100
 ```
 
+A request over the limit gets HTTP 429 with a `Retry-After` header (seconds) and a JSON-RPC 2.0 error body, so MCP clients can parse it:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "error": {
+    "code": -32029,
+    "message": "Too many requests: rate limit exceeded, retry after 42 s",
+    "data": { "retryAfterSeconds": 42, "limit": 100, "windowMs": 60000 }
+  },
+  "id": 3
+}
+```
+
+`id` is the request's id; it is `null` for batches and notifications.
+
 ### IP Filtering
 
 ```env

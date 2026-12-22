@@ -131,13 +131,50 @@ if (serverConfig.http.cors.enabled) {
   console.log('ℹ️  CORS disabled');
 }
 
+/**
+ * 429 response for the rate limiter: a JSON-RPC 2.0 error, like every other
+ * error this endpoint returns, so MCP clients can parse it instead of choking on
+ * a plain-text body. express-rate-limit has already set `Retry-After` (and the
+ * X-RateLimit-* headers) by the time it calls the handler; they are kept.
+ *
+ * express.json() runs before the limiter, so the request id is available for a
+ * single JSON-RPC request. Batches, notifications and unparsable ids get null.
+ */
+export const RATE_LIMIT_ERROR_CODE = -32029;
+
+function rateLimitHandler(req: Request, res: Response): void {
+  const body = (req as any).body;
+  const rawId = body && !Array.isArray(body) && typeof body === 'object' ? body.id : undefined;
+  const id = typeof rawId === 'string' || typeof rawId === 'number' ? rawId : null;
+
+  const retryAfterHeader = Number(res.getHeader('Retry-After'));
+  const retryAfterSeconds = Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
+    ? retryAfterHeader
+    : Math.ceil(serverConfig.security.rateLimit.windowMs / 1000);
+
+  log.warn(`⏳ Rate limit exceeded for ${req.ip ?? 'unknown'}; retry after ${retryAfterSeconds}s`);
+  res.status(429).json({
+    jsonrpc: '2.0',
+    error: {
+      code: RATE_LIMIT_ERROR_CODE,
+      message: `Too many requests: rate limit exceeded, retry after ${retryAfterSeconds} s`,
+      data: {
+        retryAfterSeconds,
+        limit: serverConfig.security.rateLimit.max,
+        windowMs: serverConfig.security.rateLimit.windowMs
+      }
+    },
+    id
+  });
+}
+
 // Apply rate limiting if enabled
 if (serverConfig.security.rateLimit.enabled) {
   console.log('🔄 Setting up rate limiting middleware...');
   const limiter = rateLimit({
     windowMs: serverConfig.security.rateLimit.windowMs,
     max: serverConfig.security.rateLimit.max,
-    message: 'Too many requests from this IP, please try again later.'
+    handler: rateLimitHandler
   });
   app.use('/mcp', limiter);
   console.log(
