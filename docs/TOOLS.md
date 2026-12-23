@@ -337,7 +337,7 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
     - `dpe` - Datapoint element name (required)
 
 **`common/common_set`** - Set common attributes
-- `common-set` - Set one or more common config attributes for a datapoint element
+- `common-set` - Set one or more common config attributes for one datapoint element, or for many in one call
   - **Parameters:**
     - `config.dpe` - Datapoint element name (required)
     - `config.description` - Multi-language description (UTF-8) or string (optional)
@@ -347,6 +347,17 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
   - All parameters are optional and independent (set any combination)
   - Does NOT require existing _common config (auto-created)
   - **IMPORTANT:** Language strings MUST use UTF-8 encoding (.utf8), NOT ISO
+  - **Batch:** `config` can also be an array of such items (at least one; an empty array is rejected). Items are applied in order; each reports its own result and a failing item does not stop the others
+    - **No rollback:** items already set stay set when a later item fails
+    - An item that does not match the schema (for example a missing `dpe`, or `alias: 123`) rejects the whole batch before anything is set. Items that pass the schema but fail in WinCC OA (unknown DPE, no attribute given, a failed set) only fail themselves
+    - Response: `data` holds `total`, `succeeded`, `failed` and `results` (one entry per item: `index` in the input array, `dpe`, `success`, `setAttributes` or `error`). If some items failed, the response is a success and the message says how many; if every item failed, the response is an error (`error: true`) with the same `data`
+    - The whole call must stay within `MCP_MAX_TOOL_INPUT_ELEMENTS` (default 1000). It counts array entries and object keys, including the keys of language objects: elements = 1 + per item (1 + its keys + the keys of its language objects). A call over the limit is rejected before anything is set
+      - `{ "dpe": ..., "description": "...", "unit": "..." }` counts 4, so a default server takes about 249 such items per call
+      - `{ "dpe": ..., "description": { 2 languages }, "unit": { 2 languages } }` counts 8, so about 124 items
+    - Pass a batch as a JSON array, not as a JSON string (a string would bypass the input limit and is rejected). A single item may still be a JSON string
+  - **Examples:**
+    - Set only alias: `{ "dpe": "System1:Pump.", "alias": "MainPump" }`
+    - Batch: `[{ "dpe": "System1:Pump1.speed", "description": "Pump 1 speed", "unit": "rpm" }, { "dpe": "System1:Pump2.speed", "alias": "Pump2Speed" }]`
 
 **`common/common_delete`** - Delete common attributes
 - `common-delete` - Delete specific common config attributes from a datapoint element
