@@ -147,6 +147,9 @@ export const MODBUS_OUTPUT_SINGLE_TRANSFORMATIONS: readonly ModbusTransformation
 /** Register limits shared by FC 3, 4, 16, 24 (and FC 23, see MODBUS_MAX_SUBINDEX) */
 const REGISTER_FC_MAX_SUBINDEX: Partial<Record<ModbusTransformationName, number>> = {
   boolean: 1919,
+  // The documentation's subindex table lists 59 for "char" (byte). The address panel allows
+  // 0..239: paModSetTrafoSubIdx() in scripts/libs/modDrvPara.ctl (WinCC OA 3.21), which also
+  // matches 240 bytes per frame. The panel is what writes _address configs, so its limit is used.
   byte: 239,
   int16: 119,
   uint16: 119,
