@@ -265,6 +265,9 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
       below 78. Bands of neighbouring thresholds must not overlap. On integer elements (CHAR, INT, UINT,
       LONG, ULONG) hysteresis must be a whole number
     - `config.force` - Force update if configuration exists (optional)
+    - `config.acknowledge` - With `force`: acknowledge pending (unacknowledged) states of the existing alert before changing it (optional, default false). Acknowledging is an operator action, so it is never done implicitly: without it, an alert with unacknowledged states is not changed and the tool returns an error
+  - **Updating an existing alert:** the alert is deactivated, changed and activated again. If the update fails before the new type is written, the previous alert is unchanged and is turned back on. If it fails after the new type was written (for example while writing the ranges), the previous ranges are already replaced: the alert is re-activated with an incomplete configuration and the error says to check it
+  - **One acknowledgement only:** `acknowledge: true` acknowledges once. With an alert class that acknowledges CAME and WENT separately, a state can still be pending afterwards. The tool then stops with an error ("still has unacknowledged states after one acknowledgement"), the existing alert stays active and unchanged; acknowledge the remaining states and call the tool again
   - **Default alarm classes:**
     - ASC: ['information.', 'warning.', 'alert.']
     - DESC: ['alert.', 'warning.', 'information.']
@@ -290,9 +293,9 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
 
 **`alarms/alarm_delete`** - Remove alarm configuration
 - `alarm-delete` - Delete alarm configuration from a datapoint element
-  - Acknowledges alert first
+  - Acknowledges alert first (once). If states are still pending afterwards (alert class with CAME and WENT acknowledged separately), it stops with an error and the alert stays active
   - Deactivates alert
-  - Permanently deletes configuration
+  - Permanently deletes configuration. If deleting fails, the alert is turned back on and the error says so
   - **Parameters:**
     - `dpe` - Datapoint element name (required)
 

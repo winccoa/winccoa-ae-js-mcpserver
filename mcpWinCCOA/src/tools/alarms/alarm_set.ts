@@ -8,6 +8,13 @@ import { z } from 'zod';
 import { createSuccessResponse, createErrorResponse } from '../../utils/helpers.js';
 import { DpConfigType, DpeType, DpAlertRangeType } from '../../types/winccoa/constants.js';
 import type { ServerContext } from '../../types/index.js';
+import {
+  hasAlertConfig,
+  hasUnacknowledgedStates,
+  acknowledgeAlert,
+  deactivateAlert,
+  reactivateAlert
+} from './alert_helpers.js';
 
 /**
  * Alarm Direction
@@ -48,6 +55,16 @@ interface AlarmConfigRequest {
   hysteresis?: number | number[];
   /** Force update even if alert already exists */
   force?: boolean;
+  /** Acknowledge pending states of the existing alert before it is changed (operator action) */
+  acknowledge?: boolean;
+}
+
+/**
+ * How far an alert update got, so a failure can be reported accurately
+ */
+interface AlertWriteProgress {
+  /** The new _alert_hdl.._type was written in its own step and the ranges were not complete yet */
+  typeWritten: boolean;
 }
 
 /**
@@ -312,11 +329,13 @@ export function buildAnalogAlertRanges(
  * Configure an analog alert (for numeric datapoint elements)
  *
  * @param ranges - Range attributes from buildAnalogAlertRanges()
+ * @param progress - Set to typeWritten once the new _type is written
  */
 async function configureAnalogAlert(
   winccoa: any,
   dpe: string,
-  ranges: { attributes: string[]; values: any[] }
+  ranges: { attributes: string[]; values: any[] },
+  progress: AlertWriteProgress
 ): Promise<void> {
   console.log(`🔔 Configuring analog alert for ${dpe}`);
 
@@ -331,6 +350,8 @@ async function configureAnalogAlert(
       false
     ]
   );
+  // From here on the previous configuration is gone: a later failure leaves an incomplete one
+  progress.typeWritten = true;
 
   // Set all range parameters
   await winccoa.dpSetWait(ranges.attributes.map(a => `${dpe}:${a}`), ranges.values);
@@ -339,29 +360,6 @@ async function configureAnalogAlert(
   await winccoa.dpSetWait(`${dpe}:_alert_hdl.._active`, true);
 
   console.log(`✓ Analog alert configured for ${dpe}`);
-}
-
-/**
- * Check if an alert configuration exists
- */
-async function hasAlertConfig(winccoa: any, dpe: string): Promise<boolean> {
-  try {
-    const alertType = await winccoa.dpGet(`${dpe}:_alert_hdl.._type`);
-    return alertType !== DpConfigType.DPCONFIG_NONE && alertType !== null && alertType !== undefined;
-  } catch (error) {
-    return false;
-  }
-}
-
-/**
- * Deactivate an existing alert configuration
- */
-async function deactivateAlert(winccoa: any, dpe: string): Promise<void> {
-  try {
-    await winccoa.dpSetWait(`${dpe}:_alert_hdl.._active`, false);
-  } catch (error) {
-    console.error(`Error deactivating alert for ${dpe}:`, error);
-  }
 }
 
 /**
@@ -396,7 +394,11 @@ const alarmConfigSchema = z.object({
     'A rising value enters the upper range above threshold + hysteresis, a falling value leaves it below threshold - hysteresis. ' +
     'Must be a whole number on integer elements'
   ),
-  force: z.boolean().optional().describe('Force update even if alert exists')
+  force: z.boolean().optional().describe('Force update even if alert exists'),
+  acknowledge: z.boolean().optional().describe(
+    'With force: acknowledge pending (unacknowledged) states of the existing alert before changing it. ' +
+    'This is an operator action; without it, an alert with unacknowledged states is not changed'
+  )
 });
 
 /**
@@ -488,6 +490,11 @@ export function registerTools(server: any, context: ServerContext): number {
       config: z.union([alarmConfigSchema, z.string()])
     },
     async ({ config }: { config: AlarmConfigRequest | string }) => {
+      // Set once an existing alert has been deactivated, so a failed update can turn it back on
+      let deactivatedDpe: string | undefined;
+      // The analog alert writes _type before its ranges; a failure after that leaves a half-written config
+      const progress: AlertWriteProgress = { typeWritten: false };
+      let targetDpe: string | undefined;
       try {
         // Parse string if needed; a JSON string gets the same validation as an object
         let parsedConfig: AlarmConfigRequest;
@@ -562,9 +569,31 @@ export function registerTools(server: any, context: ServerContext): number {
           );
         }
 
-        // Deactivate existing configuration if exists
+        // Deactivate existing configuration if exists. WinCC OA refuses the type change while the
+        // alert has unacknowledged states, so they are acknowledged first, but only on request.
         if (hasConfig) {
+          if (await hasUnacknowledgedStates(winccoa, parsedConfig.dpe)) {
+            if (!parsedConfig.acknowledge) {
+              return createErrorResponse(
+                `Alert for ${parsedConfig.dpe} has unacknowledged states; acknowledge first or pass acknowledge: true. ` +
+                'The existing alert was not changed.'
+              );
+            }
+            console.log(`🔔 Acknowledging alert for ${parsedConfig.dpe}`);
+            await acknowledgeAlert(winccoa, parsedConfig.dpe);
+            // With an alert class that acknowledges CAME and WENT separately, one acknowledgement
+            // can leave a state pending, and the type change would then fail
+            if (await hasUnacknowledgedStates(winccoa, parsedConfig.dpe)) {
+              return createErrorResponse(
+                `Alert for ${parsedConfig.dpe} still has unacknowledged states after one acknowledgement ` +
+                '(its alert class probably acknowledges CAME and WENT separately). ' +
+                'One acknowledgement was made; acknowledge the remaining states and try again. ' +
+                'The existing alert was not changed.'
+              );
+            }
+          }
           await deactivateAlert(winccoa, parsedConfig.dpe);
+          deactivatedDpe = parsedConfig.dpe;
         }
 
         let appliedClasses: string[];
@@ -574,7 +603,8 @@ export function registerTools(server: any, context: ServerContext): number {
           await configureBinaryAlert(winccoa, parsedConfig.dpe, parsedConfig.direction, alarmClass, parsedConfig.texts);
           appliedClasses = [alarmClass];
         } else {
-          await configureAnalogAlert(winccoa, parsedConfig.dpe, analogRanges!);
+          targetDpe = parsedConfig.dpe;
+          await configureAnalogAlert(winccoa, parsedConfig.dpe, analogRanges!, progress);
           appliedClasses = selectAlarmClasses(
             parsedConfig.thresholds!.length,
             parsedConfig.direction,
@@ -597,11 +627,32 @@ export function registerTools(server: any, context: ServerContext): number {
         });
 
       } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        let errorMessage = error instanceof Error ? error.message : String(error);
         console.error('========================================');
         console.error('✗ Alarm Configuration Failed');
         console.error('========================================');
         console.error(`Error: ${errorMessage}`);
+
+        if (deactivatedDpe && progress.typeWritten) {
+          // The previous ranges were replaced: what gets re-activated is the incomplete new config
+          const reactivateError = await reactivateAlert(winccoa, deactivatedDpe);
+          errorMessage += reactivateError
+            ? `. The new alert type was written but the ranges failed, and re-activating the alert also failed ` +
+              `(${reactivateError}); ${deactivatedDpe} has an incomplete, inactive alert configuration, check it`
+            : `. The new alert type was written but the ranges failed; the alert was re-activated ` +
+              `with an incomplete configuration, check it`;
+        } else if (deactivatedDpe) {
+          // Do not leave the element without alarm handling: turn the previous alert back on
+          const reactivateError = await reactivateAlert(winccoa, deactivatedDpe);
+          errorMessage += reactivateError
+            ? `. Re-activating the previous alert also failed (${reactivateError}); ` +
+              `${deactivatedDpe} has no active alert handling`
+            : `. The previous alert configuration was not changed; alert handling for ${deactivatedDpe} ` +
+              'was turned back on';
+        } else if (progress.typeWritten && targetDpe) {
+          errorMessage += `. The alert type was written but the ranges failed; ${targetDpe} has an incomplete, ` +
+            'inactive alert configuration, check it or remove it with alarm-delete';
+        }
 
         return createErrorResponse(`Failed to set alarm configuration: ${errorMessage}`);
       }

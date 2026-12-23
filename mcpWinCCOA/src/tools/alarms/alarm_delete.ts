@@ -6,33 +6,15 @@
 
 import { z } from 'zod';
 import { createSuccessResponse, createErrorResponse } from '../../utils/helpers.js';
-import { DpConfigType, DpAlertAckType } from '../../types/winccoa/constants.js';
+import { DpConfigType } from '../../types/winccoa/constants.js';
 import type { ServerContext } from '../../types/index.js';
-
-/**
- * Check if an alert configuration exists
- */
-async function hasAlertConfig(winccoa: any, dpe: string): Promise<boolean> {
-  try {
-    const alertType = await winccoa.dpGet(`${dpe}:_alert_hdl.._type`);
-    return alertType !== DpConfigType.DPCONFIG_NONE && alertType !== null && alertType !== undefined;
-  } catch (error) {
-    return false;
-  }
-}
-
-/**
- * Deactivate an alert configuration
- */
-async function deactivateAlert(winccoa: any, dpe: string): Promise<boolean> {
-  try {
-    await winccoa.dpSetWait(`${dpe}:_alert_hdl.._active`, false);
-    return true;
-  } catch (error) {
-    console.error(`Error deactivating alert for ${dpe}:`, error);
-    return false;
-  }
-}
+import {
+  hasAlertConfig,
+  hasUnacknowledgedStates,
+  acknowledgeAlert,
+  deactivateAlert,
+  reactivateAlert
+} from './alert_helpers.js';
 
 /**
  * Register alarm delete tools
@@ -84,18 +66,36 @@ export function registerTools(server: any, context: ServerContext): number {
 
         // Acknowledge the alert (SINGLE acknowledge type)
         console.log(`🔔 Acknowledging alert for ${dpe}`);
-        await winccoa.dpSetWait(`${dpe}:_alert_hdl.._ack`, DpAlertAckType.DPATTR_ACKTYPE_SINGLE);
+        await acknowledgeAlert(winccoa, dpe);
+        // With an alert class that acknowledges CAME and WENT separately, one acknowledgement can
+        // leave a state pending, and deleting the config would then fail
+        if (await hasUnacknowledgedStates(winccoa, dpe)) {
+          return createErrorResponse(
+            `Alert for ${dpe} still has unacknowledged states after one acknowledgement ` +
+            '(its alert class probably acknowledges CAME and WENT separately). ' +
+            'One acknowledgement was made; acknowledge the remaining states and try again. ' +
+            'The alert configuration was not deleted and is still active.'
+          );
+        }
 
         // Deactivate the alert
         console.log(`🔔 Deactivating alert for ${dpe}`);
-        const deactivated = await deactivateAlert(winccoa, dpe);
-        if (!deactivated) {
-          throw new Error('Failed to deactivate alert');
-        }
+        await deactivateAlert(winccoa, dpe);
 
         // Delete the configuration
         console.log(`🔔 Deleting alert configuration for ${dpe}`);
-        await winccoa.dpSetWait(`${dpe}:_alert_hdl.._type`, DpConfigType.DPCONFIG_NONE);
+        try {
+          await winccoa.dpSetWait(`${dpe}:_alert_hdl.._type`, DpConfigType.DPCONFIG_NONE);
+        } catch (error) {
+          // The configuration is still there: do not leave it switched off
+          const message = error instanceof Error ? error.message : String(error);
+          const reactivateError = await reactivateAlert(winccoa, dpe);
+          throw new Error(
+            reactivateError
+              ? `${message}. Re-activating the alert also failed (${reactivateError}); ${dpe} has no active alert handling`
+              : `${message}. The alert configuration was not deleted; alert handling for ${dpe} was turned back on`
+          );
+        }
 
         console.log('========================================');
         console.log('✓ Alarm Configuration Deleted');
