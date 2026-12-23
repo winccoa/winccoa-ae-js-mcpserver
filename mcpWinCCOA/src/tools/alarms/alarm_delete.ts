@@ -11,6 +11,7 @@ import type { ServerContext } from '../../types/index.js';
 import {
   hasAlertConfig,
   hasUnacknowledgedStates,
+  separateAckAlarmClass,
   acknowledgeAlert,
   deactivateAlert,
   reactivateAlert
@@ -61,6 +62,16 @@ export function registerTools(server: any, context: ServerContext): number {
         if (!hasConfig) {
           return createErrorResponse(
             `No alert configuration exists for ${dpe}`
+          );
+        }
+
+        // An alert in alarm whose class acknowledges CAME and WENT separately cannot be deleted yet
+        const separateAckClass = await separateAckAlarmClass(winccoa, dpe);
+        if (separateAckClass) {
+          return createErrorResponse(
+            `Alert for ${dpe} is in alarm and its alert class (${separateAckClass}) acknowledges CAME and WENT ` +
+            'separately: WinCC OA refuses to delete the alert until the alarm has gone and its WENT is ' +
+            'acknowledged. Nothing was acknowledged or deleted; try again after the value has left the alarm range.'
           );
         }
 

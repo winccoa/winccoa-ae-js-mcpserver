@@ -266,8 +266,9 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
       LONG, ULONG) hysteresis must be a whole number
     - `config.force` - Force update if configuration exists (optional)
     - `config.acknowledge` - With `force`: acknowledge pending (unacknowledged) states of the existing alert before changing it (optional, default false). Acknowledging is an operator action, so it is never done implicitly: without it, an alert with unacknowledged states is not changed and the tool returns an error
-  - **Updating an existing alert:** the alert is deactivated, changed and activated again. If the update fails before the new type is written, the previous alert is unchanged and is turned back on. If it fails after the new type was written (for example while writing the ranges), the previous ranges are already replaced: the alert is re-activated with an incomplete configuration and the error says to check it
+  - **Updating an existing alert:** the alert is deactivated, changed and activated again. If the update fails before the new type is written, the previous alert is unchanged and is turned back on. If it fails after the new type was written (for example while writing the ranges), the previous ranges are already replaced: the alert is re-activated with an incomplete configuration and the error says to check it. If only the final activation fails, the error says the new configuration was written in full and whether a second attempt to activate it worked
   - **One acknowledgement only:** `acknowledge: true` acknowledges once. With an alert class that acknowledges CAME and WENT separately, a state can still be pending afterwards. The tool then stops with an error ("still has unacknowledged states after one acknowledgement"), the existing alert stays active and unchanged; acknowledge the remaining states and call the tool again
+  - **Alarm classes that acknowledge CAME and WENT separately:** while such an alert is in alarm, WinCC OA refuses to change its type even after the CAME is acknowledged, until the alarm has gone and its WENT is acknowledged (`_ack_possible` is false in between, so it cannot show this). The tool checks the class of the active range first and stops with an error before acknowledging anything; the alert stays active and unchanged. Once the value has left the alarm range, one acknowledgement covers both pending states and the change goes through
   - **Default alarm classes:**
     - ASC: ['information.', 'warning.', 'alert.']
     - DESC: ['alert.', 'warning.', 'information.']
@@ -293,6 +294,7 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
 
 **`alarms/alarm_delete`** - Remove alarm configuration
 - `alarm-delete` - Delete alarm configuration from a datapoint element
+  - Refuses, without acknowledging, while the alert is in alarm and the class of the active range acknowledges CAME and WENT separately (WinCC OA would refuse the delete; see alarm-set)
   - Acknowledges alert first (once). If states are still pending afterwards (alert class with CAME and WENT acknowledged separately), it stops with an error and the alert stays active
   - Deactivates alert
   - Permanently deletes configuration. If deleting fails, the alert is turned back on and the error says so
