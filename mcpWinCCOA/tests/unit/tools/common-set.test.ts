@@ -93,8 +93,8 @@ describe('common-set batch', () => {
       succeeded: 2,
       failed: 0,
       results: [
-        { dpe: 'System1:P1.speed', success: true, setAttributes: ['description', 'unit'] },
-        { dpe: 'System1:P2.speed', success: true, setAttributes: ['format'] }
+        { index: 0, dpe: 'System1:P1.speed', success: true, setAttributes: ['description', 'unit'] },
+        { index: 1, dpe: 'System1:P2.speed', success: true, setAttributes: ['format'] }
       ]
     });
     expect(env.winccoa.dpSetUnit).toHaveBeenCalledTimes(1);
@@ -120,7 +120,8 @@ describe('common-set batch', () => {
     expect(r.body.data.succeeded).toBe(2);
     expect(r.body.data.failed).toBe(3);
     const [a, missing, bad, noAttr, b] = r.body.data.results;
-    expect(a).toEqual({ dpe: 'System1:A.', success: true, setAttributes: ['unit'] });
+    expect(a).toEqual({ index: 0, dpe: 'System1:A.', success: true, setAttributes: ['unit'] });
+    expect(r.body.data.results.map((x: any) => x.index)).toEqual([0, 1, 2, 3, 4]);
     expect(missing.success).toBe(false);
     expect(missing.error).toMatch(/does not exist/);
     expect(bad.success).toBe(false);
@@ -128,10 +129,10 @@ describe('common-set batch', () => {
     expect(bad.error).toMatch(/successfully set: description.*unit rejected/);
     expect(noAttr.success).toBe(false);
     expect(noAttr.error).toMatch(/At least one attribute/);
-    expect(b).toEqual({ dpe: 'System1:B.', success: true, setAttributes: ['unit'] });
+    expect(b).toEqual({ index: 4, dpe: 'System1:B.', success: true, setAttributes: ['unit'] });
   });
 
-  it('returns an error with all results when every item fails', async () => {
+  it('returns an error with the results under data when every item fails', async () => {
     env.winccoa.dpExists.mockReturnValue(false);
     const r = await env.call([
       { dpe: 'System1:X.', unit: 'a' },
@@ -139,8 +140,24 @@ describe('common-set batch', () => {
     ]);
     expect(r.isError).toBe(true);
     expect(r.body.message).toBe('Failed to set common config: all 2 items failed');
-    expect(r.body.failed).toBe(2);
-    expect(r.body.results).toHaveLength(2);
+    // same place as on success
+    expect(r.body.data.total).toBe(2);
+    expect(r.body.data.succeeded).toBe(0);
+    expect(r.body.data.failed).toBe(2);
+    expect(r.body.data.results.map((x: any) => x.index)).toEqual([0, 1]);
+    expect(r.body.results).toBeUndefined();
+  });
+
+  it('tells repeated DPEs apart by index', async () => {
+    env.winccoa.dpSetAlias.mockRejectedValueOnce(new Error('alias in use'));
+    const r = await env.call([
+      { dpe: 'System1:A.', alias: 'X' },
+      { dpe: 'System1:A.', alias: 'Y' }
+    ]);
+    expect(r.body.data.results).toEqual([
+      { index: 0, dpe: 'System1:A.', success: false, error: expect.stringMatching(/alias in use/) },
+      { index: 1, dpe: 'System1:A.', success: true, setAttributes: ['alias'] }
+    ]);
   });
 
   it('rejects a batch passed as a JSON string', async () => {
@@ -152,7 +169,7 @@ describe('common-set batch', () => {
 });
 
 describe('common-set batch and MCP_MAX_TOOL_INPUT_ELEMENTS', () => {
-  async function callThroughServer(limit: number, count: number) {
+  async function callWithConfig(limit: number, config: unknown) {
     const server = new McpServer({ name: 't', version: '1' }, { maxToolInputElements: limit });
     const winccoa = mockManager();
     registerTools(server, { winccoa } as any);
@@ -160,16 +177,34 @@ describe('common-set batch and MCP_MAX_TOOL_INPUT_ELEMENTS', () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(a), client.connect(b)]);
     try {
-      const result: any = await client.callTool({
-        name: 'common-set',
-        arguments: {
-          config: Array.from({ length: count }, (_, i) => ({ dpe: `System1:T${i}.`, unit: 'bar' }))
-        }
-      });
+      const result: any = await client.callTool({ name: 'common-set', arguments: { config } });
       return { result, winccoa };
     } finally {
       await client.close();
     }
+  }
+
+  function callThroughServer(limit: number, count: number) {
+    return callWithConfig(
+      limit,
+      Array.from({ length: count }, (_, i) => ({ dpe: `System1:T${i}.`, unit: 'bar' }))
+    );
+  }
+
+  // dpe + 2-language description + 2-language unit: 1 + 3 keys + 2 + 2 = 8 elements
+  function multiLanguageItems(count: number) {
+    return Array.from({ length: count }, (_, i) => ({
+      dpe: `System1:T${i}.`,
+      description: { 'en_US.utf8': `Temperature ${i}`, 'de_AT.utf8': `Temperatur ${i}` },
+      unit: { 'en_US.utf8': '°C', 'de_AT.utf8': '°C' }
+    }));
+  }
+
+  function setNothing(winccoa: ReturnType<typeof mockManager>) {
+    expect(winccoa.dpSetDescription).not.toHaveBeenCalled();
+    expect(winccoa.dpSetAlias).not.toHaveBeenCalled();
+    expect(winccoa.dpSetFormat).not.toHaveBeenCalled();
+    expect(winccoa.dpSetUnit).not.toHaveBeenCalled();
   }
 
   // elements = "config" key + one array entry per item + 2 keys per item
@@ -184,5 +219,46 @@ describe('common-set batch and MCP_MAX_TOOL_INPUT_ELEMENTS', () => {
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toMatch(/maximum of 31 elements/);
     expect(winccoa.dpSetUnit).not.toHaveBeenCalled();
+  });
+
+  it('counts language objects: 124 multi-language items fit the default limit of 1000', async () => {
+    const { result, winccoa } = await callWithConfig(1000, multiLanguageItems(124));
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(result.content[0].text).data.succeeded).toBe(124);
+    expect(winccoa.dpSetUnit).toHaveBeenCalledTimes(124);
+  });
+
+  it('rejects 125 multi-language items (1001 elements) at the default limit', async () => {
+    const { result, winccoa } = await callWithConfig(1000, multiLanguageItems(125));
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/maximum of 1000 elements/);
+    setNothing(winccoa);
+  });
+
+  it('rejects the whole batch when one item misses its dpe', async () => {
+    const { result, winccoa } = await callWithConfig(1000, [
+      { dpe: 'System1:A.', unit: 'bar' },
+      { unit: 'bar' }
+    ]);
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/Input validation error/);
+    setNothing(winccoa);
+  });
+
+  it('rejects the whole batch when an alias is not a string', async () => {
+    const { result, winccoa } = await callWithConfig(1000, [
+      { dpe: 'System1:A.', unit: 'bar' },
+      { dpe: 'System1:B.', alias: 123 }
+    ]);
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/Input validation error/);
+    setNothing(winccoa);
+  });
+
+  it('rejects an empty array', async () => {
+    const { result, winccoa } = await callWithConfig(1000, []);
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/Input validation error/);
+    setNothing(winccoa);
   });
 });

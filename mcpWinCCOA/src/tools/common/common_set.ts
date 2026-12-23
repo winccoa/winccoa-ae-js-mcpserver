@@ -26,6 +26,8 @@ interface CommonConfigSetRequest {
 
 /** Result for one item of a common-set call */
 interface CommonConfigSetItemResult {
+  /** Position of the item in the input array (0-based) */
+  index: number;
   dpe: string;
   success: boolean;
   setAttributes?: string[];
@@ -139,11 +141,19 @@ export function registerTools(server: any, context: ServerContext): number {
     - Multi-language UTF-8: { "en_US.utf8": "Temperature", "de_AT.utf8": "Temperatur" }
     - IMPORTANT: Language strings MUST use UTF-8 encoding (.utf8), NOT ISO encoding
 
-    Batch: pass an array of items as config to set many elements in one call. Items are applied
-    in order; each one reports its own result, and a failing item does not stop the others.
-    The whole call must stay within the server's input limit (MCP_MAX_TOOL_INPUT_ELEMENTS,
-    default 1000, counting array entries and object keys; an item with dpe, description and unit
-    counts 4). Pass the batch as a JSON array, not as a string.
+    Batch: pass an array of items as config to set many elements in one call (at least one
+    item; an empty array is rejected). Items are applied in order; each one reports its own
+    result, and a failing item does not stop the others. No rollback: items already set stay
+    set when a later item fails. An item that does not match the schema (for example a missing
+    dpe, or an alias that is not a string) rejects the whole batch before anything is set.
+    Pass the batch as a JSON array, not as a string.
+
+    Input limit: the whole call must stay within MCP_MAX_TOOL_INPUT_ELEMENTS (default 1000).
+    It counts array entries and object keys, including the keys of language objects:
+    elements = 1 + per item (1 + its keys + the keys of its language objects).
+    - { dpe, description: "...", unit: "..." } counts 4: about 249 items per call by default.
+    - { dpe, description: {2 languages}, unit: {2 languages} } counts 8: about 124 items.
+    A call over the limit is rejected before anything is set.
 
     Examples:
 
@@ -169,15 +179,21 @@ export function registerTools(server: any, context: ServerContext): number {
       "unit": { "en_US.utf8": "°C", "de_AT.utf8": "°C" }
     }
 
+    Set only alias:
+    {
+      "dpe": "System1:Pump.",
+      "alias": "MainPump"
+    }
+
     Batch:
     [
       { "dpe": "System1:Pump1.speed", "description": "Pump 1 speed", "unit": "rpm" },
       { "dpe": "System1:Pump2.speed", "description": "Pump 2 speed", "unit": "rpm" }
     ]
 
-    Returns: for one item, the list of attributes that were set. For a batch, total, succeeded,
-    failed and one result per item (dpe, success, setAttributes or error). A batch in which every
-    item failed is returned as an error with the same results.
+    Returns: for one item, the list of attributes that were set. For a batch, data with total,
+    succeeded, failed and one result per item (index, dpe, success, setAttributes or error).
+    A batch in which every item failed is returned as an error, with the same data.
     `,
     {
       config: z.union([
@@ -247,15 +263,15 @@ export function registerTools(server: any, context: ServerContext): number {
 async function setBatch(winccoa: any, items: CommonConfigSetRequest[]) {
   const results: CommonConfigSetItemResult[] = [];
 
-  for (const item of items) {
+  for (const [index, item] of items.entries()) {
     const dpe = item && typeof item === 'object' && typeof item.dpe === 'string' ? item.dpe : '';
     try {
       const setAttributes = await applyItem(winccoa, item);
-      results.push({ dpe, success: true, setAttributes });
+      results.push({ index, dpe, success: true, setAttributes });
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       console.error(`✗ common-set ${dpe || '(no dpe)'}: ${errorMessage}`);
-      results.push({ dpe, success: false, error: errorMessage });
+      results.push({ index, dpe, success: false, error: errorMessage });
     }
   }
 
@@ -265,7 +281,10 @@ async function setBatch(winccoa: any, items: CommonConfigSetRequest[]) {
   const summary = { total: results.length, succeeded, failed, results };
 
   if (succeeded === 0) {
-    return createErrorResponse(`Failed to set common config: all ${results.length} items failed`, summary);
+    // Same place as on success (under data), so clients read one shape.
+    return createErrorResponse(`Failed to set common config: all ${results.length} items failed`, {
+      data: summary
+    });
   }
   return createSuccessResponse(
     summary,
