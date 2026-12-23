@@ -4,6 +4,8 @@
  *  - acknowledge: true acknowledges before the alert is deactivated and changed
  *  - a failed update turns the previous alert back on
  *  - deactivation errors are reported (alarm-set and alarm-delete)
+ *  - states still pending after one acknowledgement stop the update (came/went acknowledged separately)
+ *  - a failure after the new _type was written is reported as an incomplete configuration
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -20,6 +22,8 @@ interface SetupOptions {
   alertType?: number;
   /** _alert_hdl.._ack_possible */
   ackPossible?: boolean;
+  /** _alert_hdl.._ack_possible once _alert_hdl.._ack was written (default false) */
+  ackPossibleAfterAck?: boolean;
   /** Make dpSetWait fail for calls whose first attribute matches */
   failOn?: (attribute: string, value: unknown) => Error | undefined;
 }
@@ -27,6 +31,7 @@ interface SetupOptions {
 /** Register the tools against a mock manager; record every dpSetWait as [attribute, value] pairs */
 function setup(options: SetupOptions = {}) {
   const writes: Array<[string, unknown]> = [];
+  const acknowledged = () => writes.some(([a]) => a.endsWith(':_alert_hdl.._ack'));
   const winccoa = {
     dpExists: vi.fn().mockReturnValue(true),
     dpElementType: vi.fn().mockReturnValue(DpeType.DPEL_FLOAT),
@@ -35,7 +40,7 @@ function setup(options: SetupOptions = {}) {
         return options.alertType ?? DpConfigType.DPCONFIG_ALERT_NONBINARYSIGNAL;
       }
       if (attribute.endsWith(':_alert_hdl.._ack_possible')) {
-        return options.ackPossible ?? false;
+        return acknowledged() ? (options.ackPossibleAfterAck ?? false) : (options.ackPossible ?? false);
       }
       return null;
     }),
@@ -106,6 +111,18 @@ describe('alarm-set on an alert with unacknowledged states', () => {
     expect(order.indexOf('_alert_hdl.._type')).toBeGreaterThan(1);
   });
 
+  it('stops when states are still pending after one acknowledgement, and leaves the alert active', async () => {
+    const { writes, call } = setup({ ackPossible: true, ackPossibleAfterAck: true });
+    const result = await call('alarm-set', { config: { ...forceConfig, acknowledge: true } });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('still has unacknowledged states after one acknowledgement');
+    expect(result.message).toContain('CAME and WENT separately');
+    expect(result.message).toContain('The existing alert was not changed');
+    // Only the acknowledgement was written: no deactivation, no type change
+    expect(attrs(writes)).toEqual(['_alert_hdl.._ack']);
+  });
+
   it('does not acknowledge when nothing is pending, even with acknowledge: true', async () => {
     const { writes, call } = setup({ ackPossible: false });
     const result = await call('alarm-set', { config: { ...forceConfig, acknowledge: true } });
@@ -134,8 +151,50 @@ describe('alarm-set when the update fails', () => {
 
     expect(result.error).toBe(true);
     expect(result.message).toContain('Config type change failed');
-    expect(result.message).toContain(`Alert handling for ${DPE} was turned back on`);
+    expect(result.message).toContain('The previous alert configuration was not changed');
+    expect(result.message).toContain(`alert handling for ${DPE} was turned back on`);
+    expect(result.message).not.toContain('incomplete');
     expect(writes.at(-1)).toEqual([`${DPE}:_alert_hdl.._active`, true]);
+  });
+
+  const rangesFailed = (attribute: string) =>
+    attribute.endsWith(':_alert_hdl.1._type') ? new Error('range write failed') : undefined;
+
+  it('says the re-activated alert is incomplete when the new type was already written', async () => {
+    const { writes, call } = setup({ failOn: rangesFailed });
+    const result = await call('alarm-set', { config: forceConfig });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('range write failed');
+    expect(result.message).toContain(
+      'The new alert type was written but the ranges failed; the alert was re-activated with an incomplete configuration, check it'
+    );
+    expect(result.message).not.toContain('previous alert configuration was not changed');
+    expect(attrs(writes)).toContain('_alert_hdl.._type');
+    expect(writes.at(-1)).toEqual([`${DPE}:_alert_hdl.._active`, true]);
+  });
+
+  it('says the config is incomplete and inactive when re-activating it fails too', async () => {
+    const { call } = setup({
+      failOn: (attribute, value) =>
+        rangesFailed(attribute) ??
+        (attribute.endsWith(':_alert_hdl.._active') && value === true ? new Error('no write access') : undefined)
+    });
+    const result = await call('alarm-set', { config: forceConfig });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('re-activating the alert also failed (no write access)');
+    expect(result.message).toContain('has an incomplete, inactive alert configuration');
+  });
+
+  it('reports an incomplete, inactive config on an element that had no alert', async () => {
+    const { writes, call } = setup({ alertType: DpConfigType.DPCONFIG_NONE, failOn: rangesFailed });
+    const result = await call('alarm-set', { config: { dpe: DPE, direction: 'ASC', thresholds: [80] } });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('has an incomplete, inactive alert configuration');
+    expect(result.message).toContain('alarm-delete');
+    expect(attrs(writes)).not.toContain('_alert_hdl.._active');
   });
 
   it('reports when turning the alert back on fails too', async () => {
@@ -171,6 +230,29 @@ describe('alarm-delete', () => {
 
     expect(result.success).toBe(true);
     expect(attrs(writes)).toEqual(['_alert_hdl.._ack', '_alert_hdl.._active', '_alert_hdl.._type']);
+  });
+
+  it('stops when states are still pending after one acknowledgement, and leaves the alert active', async () => {
+    const { writes, call } = setup({ ackPossibleAfterAck: true });
+    const result = await call('alarm-delete', { dpe: DPE });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('still has unacknowledged states after one acknowledgement');
+    expect(result.message).toContain('not deleted and is still active');
+    expect(attrs(writes)).toEqual(['_alert_hdl.._ack']);
+  });
+
+  it('turns the alert back on when deleting the config fails', async () => {
+    const { writes, call } = setup({
+      failOn: attribute =>
+        attribute.endsWith(':_alert_hdl.._type') ? new Error('31, Config type change failed') : undefined
+    });
+    const result = await call('alarm-delete', { dpe: DPE });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('Config type change failed');
+    expect(result.message).toContain(`not deleted; alert handling for ${DPE} was turned back on`);
+    expect(writes.at(-1)).toEqual([`${DPE}:_alert_hdl.._active`, true]);
   });
 
   it('reports the cause of a failed deactivation', async () => {
