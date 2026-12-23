@@ -4,6 +4,45 @@ All notable changes to the WinCC OA MCP Server are documented here.
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] — 2026-12-23
+
+### Added
+
+- **`modbus-add-address-config` tool:** maps a datapoint element to a Modbus/TCP register or coil of the WCCOAmod
+  driver, analogous to `opcua-add-address-config` and `mqtt-add-address` (#49).
+- **`alarm-set` range texts, hysteresis and one alarm class per threshold:** new optional fields `texts` (one text
+  per range) and `hysteresis` (one value for all thresholds or one per threshold) for analog alarms, and a list
+  with exactly one class per threshold is applied in order (#48).
+- **`common-set` batch input:** `config` can be an array of items, applied in order with a result per item
+  (`total`, `succeeded`, `failed`, `results`). A failing item does not stop the others. The batch is bounded by
+  `MCP_MAX_TOOL_INPUT_ELEMENTS` (#51).
+- **`alarm-set` option `acknowledge`:** with `force`, pending states are acknowledged before the alert type is
+  changed (#53).
+
+### Changed
+
+- **Node.js 22 LTS accepted:** `engines.node` is `>=22.12.0` because WinCC OA 3.21 installs Node.js 22.
+  Node.js 24 is still recommended (#46, closes #43).
+- **Rate limit:** rate-limited requests are answered with a JSON-RPC error (code -32029) instead of plain text;
+  `Retry-After` is kept and the request `id` is echoed (#52).
+- **`alarm-set`:** validates the whole request before deactivating an existing alert; the alarm now comes at
+  threshold + hysteresis; the `alarmClasses` response returns the classes actually applied; duplicate thresholds
+  are rejected (#48).
+
+### Fixed
+
+- **`alarm-set` with `force` on unacknowledged alerts:** it no longer leaves the element without active alarm
+  handling. It refuses, or acknowledges when `acknowledge` is set, re-activates the alert on failure, and reports
+  clearly whether the new type was already written. Deactivation errors are no longer swallowed, and
+  `alarm-delete` re-activates the alert when deleting the config fails (#53, closes #45).
+- **`alarm-set` class mapping:** with two thresholds and two custom classes, both ranges got the second class (#48).
+- **Review follow-ups** for #48, #49 and #52 (#54).
+
+### Docs
+
+- Configuration guide explains what the rate limit counts, including GET and DELETE requests and rejected 401/403
+  requests, and when to raise it (#47).
+
 ## [1.5.5] — 2026-12-22
 
 ### Security
