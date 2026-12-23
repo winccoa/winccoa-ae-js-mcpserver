@@ -383,9 +383,9 @@ const alarmConfigSchema = z.object({
   dpe: z.string().describe('Datapoint element name (e.g., System1:MyTag.)'),
   direction: z.enum(['ASC', 'DESC']).describe('Alarm direction: ASC (ascending) or DESC (descending)'),
   thresholds: z.array(z.number()).max(3).optional().describe('Thresholds for analog alarms (1-3 values)'),
-  alarmClasses: z.array(z.string().max(MAX_ALARM_CLASS_LENGTH)).max(MAX_ALARM_CLASSES).optional().describe(
+  alarmClasses: z.array(z.string().min(1).max(MAX_ALARM_CLASS_LENGTH)).max(MAX_ALARM_CLASSES).optional().describe(
     'Custom alarm classes (optional). One per threshold, lowest alarm range first; or three entries ordered like the defaults. ' +
-    'An empty list uses the defaults'
+    'Class names must not be empty. An empty list uses the defaults'
   ),
   texts: z.array(z.string().max(MAX_ALARM_TEXT_LENGTH)).max(MAX_ALARM_TEXTS).optional().describe(
     `Alarm texts (optional, max ${MAX_ALARM_TEXT_LENGTH} characters each). Analog: one per range including the normal range, ` +
