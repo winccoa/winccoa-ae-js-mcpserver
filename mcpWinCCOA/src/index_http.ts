@@ -138,21 +138,33 @@ if (serverConfig.http.cors.enabled) {
  * X-RateLimit-* headers) by the time it calls the handler; they are kept.
  *
  * express.json() runs before the limiter, so the request id is available for a
- * single JSON-RPC request. Batches, notifications and unparsable ids get null.
+ * single JSON-RPC request. Batches, notifications, GET/DELETE requests and ids
+ * that are not a string or number get null; so does a string id longer than
+ * MAX_ECHOED_ID_LENGTH, which is not echoed back.
  */
 export const RATE_LIMIT_ERROR_CODE = -32029;
 
+/** Longest string id the 429 response echoes; longer ones become null. */
+export const MAX_ECHOED_ID_LENGTH = 256;
+
 function rateLimitHandler(req: Request, res: Response): void {
-  const body = (req as any).body;
+  const body = req.body;
   const rawId = body && !Array.isArray(body) && typeof body === 'object' ? body.id : undefined;
-  const id = typeof rawId === 'string' || typeof rawId === 'number' ? rawId : null;
+  const id = typeof rawId === 'number' || (typeof rawId === 'string' && rawId.length <= MAX_ECHOED_ID_LENGTH)
+    ? rawId
+    : null;
 
-  const retryAfterHeader = Number(res.getHeader('Retry-After'));
-  const retryAfterSeconds = Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
-    ? retryAfterHeader
-    : Math.ceil(serverConfig.security.rateLimit.windowMs / 1000);
+  // The header, data.retryAfterSeconds and the message all carry the same value.
+  // express-rate-limit sets Retry-After; should it be missing or unusable, set
+  // it here from the window so the three still agree.
+  let retryAfterSeconds = Number(res.getHeader('Retry-After'));
+  if (!Number.isInteger(retryAfterSeconds) || retryAfterSeconds <= 0) {
+    retryAfterSeconds = Math.ceil(serverConfig.security.rateLimit.windowMs / 1000);
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+  }
 
-  log.warn(`⏳ Rate limit exceeded for ${req.ip ?? 'unknown'}; retry after ${retryAfterSeconds}s`);
+  // Debug level: under a flood this would otherwise write one line per rejected request.
+  log.debug(`⏳ Rate limit exceeded for ${req.ip ?? 'unknown'} (${req.method}); retry after ${retryAfterSeconds}s`);
   res.status(429).json({
     jsonrpc: '2.0',
     error: {

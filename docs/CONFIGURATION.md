@@ -75,7 +75,7 @@ A request over the limit gets HTTP 429 with a `Retry-After` header (seconds) and
 }
 ```
 
-`id` is the request's id; it is `null` for batches and notifications.
+`id` is the request's id; it is `null` for batches, notifications, GET/DELETE requests and requests without a string or number id.
 
 ### IP Filtering
 
