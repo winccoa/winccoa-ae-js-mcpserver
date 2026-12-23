@@ -206,11 +206,39 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
     - `config.dpe` - Datapoint element name (required)
     - `config.direction` - "ASC" (ascending) or "DESC" (descending) (required)
     - `config.thresholds` - Array of 1-3 threshold values (required for analog alarms)
-    - `config.alarmClasses` - Custom alarm class names (optional)
+    - `config.alarmClasses` - Custom alarm class names (optional). With one class per threshold, the classes
+      are applied to the alarm ranges in that order, lowest range first. At most 3 entries, 255 characters
+      each; an empty list uses the defaults
+    - `config.texts` - Alarm texts (optional). Analog: one per range including the normal range, lowest range
+      first (thresholds + 1 entries). Binary: `[text for FALSE, text for TRUE]` (`_text0`, `_text1`).
+      At most 4 entries, 255 characters each
+    - `config.hysteresis` - Hysteresis for analog alarms in engineering units (optional): one number for all
+      thresholds or one per threshold. With threshold 80 and hysteresis 2 the alarm comes above 82 and goes
+      below 78. Bands of neighbouring thresholds must not overlap. On integer elements (CHAR, INT, UINT,
+      LONG, ULONG) hysteresis must be a whole number
     - `config.force` - Force update if configuration exists (optional)
   - **Default alarm classes:**
     - ASC: ['information.', 'warning.', 'alert.']
     - DESC: ['alert.', 'warning.', 'information.']
+  - **Behaviour with hysteresis:** the alarm no longer comes exactly at the threshold. ASC: it comes at
+    threshold + hysteresis and goes at threshold - hysteresis. DESC: it comes at threshold - hysteresis and
+    goes at threshold + hysteresis. Without `hysteresis` the alarm comes and goes at the threshold as before
+  - **Response:** `alarmClasses` lists the classes actually applied, one per alarm range, lowest range
+    first (binary: the single class used). Earlier versions echoed the input list; with three classes and
+    fewer thresholds the response now shows only the classes that were used
+  - **Example:** motor current with a warning and an alert range, texts and 2 A hysteresis
+    ```json
+    {
+      "config": {
+        "dpe": "System1:Motor.Current",
+        "direction": "ASC",
+        "thresholds": [105, 115],
+        "alarmClasses": ["warning.", "alert."],
+        "texts": ["OK", "Motor current high", "Motor overcurrent"],
+        "hysteresis": 2
+      }
+    }
+    ```
 
 **`alarms/alarm_delete`** - Remove alarm configuration
 - `alarm-delete` - Delete alarm configuration from a datapoint element
