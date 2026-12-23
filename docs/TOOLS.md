@@ -255,7 +255,7 @@ The MCP server provides tools that AI assistants can use to interact with WinCC 
     - `config.direction` - "ASC" (ascending) or "DESC" (descending) (required)
     - `config.thresholds` - Array of 1-3 threshold values (required for analog alarms)
     - `config.alarmClasses` - Custom alarm class names (optional). With one class per threshold, the classes
-      are applied to the alarm ranges in that order, lowest range first. At most 3 entries, 255 characters
+      are applied to the alarm ranges in that order, lowest range first. At most 3 entries, 1-255 characters
       each; an empty list uses the defaults
     - `config.texts` - Alarm texts (optional). Analog: one per range including the normal range, lowest range
       first (thresholds + 1 entries). Binary: `[text for FALSE, text for TRUE]` (`_text0`, `_text1`).

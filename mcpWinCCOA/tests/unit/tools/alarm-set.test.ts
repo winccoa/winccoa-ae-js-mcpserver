@@ -295,6 +295,13 @@ describe('alarm-set schema', () => {
     expect(schema.safeParse({ config: { ...base, alarmClasses: ['x'.repeat(256)] } }).success).toBe(false);
   });
 
+  it('rejects an empty alarm class name', () => {
+    const bool = { dpe: 'Pump.Running', direction: 'ASC' };
+    expect(schema.safeParse({ config: { ...bool, alarmClasses: [''] } }).success).toBe(false);
+    expect(schema.safeParse({ config: { ...bool, alarmClasses: [] } }).success).toBe(true);
+    expect(schema.safeParse({ config: { dpe: 'Motor.Current', direction: 'ASC', thresholds: [1, 2], alarmClasses: ['warning.', ''] } }).success).toBe(false);
+  });
+
   it('rejects negative hysteresis', () => {
     expect(schema.safeParse({
       config: { dpe: 'Motor.Current', direction: 'ASC', thresholds: [105], hysteresis: -1 }
