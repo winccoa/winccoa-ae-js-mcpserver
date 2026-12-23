@@ -64,6 +64,8 @@ RATE_LIMIT_MAX=100
 - The limit counts HTTP requests to `/mcp` per client IP, not tool calls only: every tool call is one
   request, and so are `initialize`, notifications, and the `GET` (SSE stream) and `DELETE` (session
   end) requests a client sends.
+  Requests rejected with 401 or 403 count too, because the limiter runs before the IP filter and
+  authentication, so a client with a wrong token still uses up the quota.
 - Clients behind the same IP share one limit, for example several users behind a reverse proxy.
 - 100 per minute fits interactive use. Engineering sessions that create and configure many
   datapoints exceed it quickly, because `create-datapoint`, `archive-set` and `alarm-set` handle one
