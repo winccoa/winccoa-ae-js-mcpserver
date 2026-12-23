@@ -11,6 +11,7 @@ import type { ServerContext } from '../../types/index.js';
 import {
   hasAlertConfig,
   hasUnacknowledgedStates,
+  separateAckAlarmClass,
   acknowledgeAlert,
   deactivateAlert,
   reactivateAlert
@@ -63,8 +64,10 @@ interface AlarmConfigRequest {
  * How far an alert update got, so a failure can be reported accurately
  */
 interface AlertWriteProgress {
-  /** The new _alert_hdl.._type was written in its own step and the ranges were not complete yet */
+  /** The new _alert_hdl.._type was written in its own step */
   typeWritten: boolean;
+  /** All range attributes were written too; only activating the alert was left */
+  rangesWritten: boolean;
 }
 
 /**
@@ -355,6 +358,7 @@ async function configureAnalogAlert(
 
   // Set all range parameters
   await winccoa.dpSetWait(ranges.attributes.map(a => `${dpe}:${a}`), ranges.values);
+  progress.rangesWritten = true;
 
   // Activate the alert configuration
   await winccoa.dpSetWait(`${dpe}:_alert_hdl.._active`, true);
@@ -493,7 +497,7 @@ export function registerTools(server: any, context: ServerContext): number {
       // Set once an existing alert has been deactivated, so a failed update can turn it back on
       let deactivatedDpe: string | undefined;
       // The analog alert writes _type before its ranges; a failure after that leaves a half-written config
-      const progress: AlertWriteProgress = { typeWritten: false };
+      const progress: AlertWriteProgress = { typeWritten: false, rangesWritten: false };
       let targetDpe: string | undefined;
       try {
         // Parse string if needed; a JSON string gets the same validation as an object
@@ -572,6 +576,15 @@ export function registerTools(server: any, context: ServerContext): number {
         // Deactivate existing configuration if exists. WinCC OA refuses the type change while the
         // alert has unacknowledged states, so they are acknowledged first, but only on request.
         if (hasConfig) {
+          const separateAckClass = await separateAckAlarmClass(winccoa, parsedConfig.dpe);
+          if (separateAckClass) {
+            return createErrorResponse(
+              `Alert for ${parsedConfig.dpe} is in alarm and its alert class (${separateAckClass}) acknowledges ` +
+              'CAME and WENT separately: WinCC OA refuses to change the alert until the alarm has gone and its ' +
+              'WENT is acknowledged. Nothing was acknowledged or changed; try again after the value has left ' +
+              'the alarm range.'
+            );
+          }
           if (await hasUnacknowledgedStates(winccoa, parsedConfig.dpe)) {
             if (!parsedConfig.acknowledge) {
               return createErrorResponse(
@@ -633,7 +646,16 @@ export function registerTools(server: any, context: ServerContext): number {
         console.error('========================================');
         console.error(`Error: ${errorMessage}`);
 
-        if (deactivatedDpe && progress.typeWritten) {
+        if (progress.rangesWritten) {
+          // The new configuration was written in full; only activating it failed
+          const activateDpe = deactivatedDpe ?? targetDpe!;
+          const reactivateError = await reactivateAlert(winccoa, activateDpe);
+          errorMessage += reactivateError
+            ? `. The new alert configuration was written in full, but activating it failed, also on a second ` +
+              `attempt (${reactivateError}); ${activateDpe} has the new configuration but is inactive, activate it`
+            : `. The new alert configuration was written in full; activating it failed at first, ` +
+              'but a second attempt worked and the alert is active';
+        } else if (deactivatedDpe && progress.typeWritten) {
           // The previous ranges were replaced: what gets re-activated is the incomplete new config
           const reactivateError = await reactivateAlert(winccoa, deactivatedDpe);
           errorMessage += reactivateError

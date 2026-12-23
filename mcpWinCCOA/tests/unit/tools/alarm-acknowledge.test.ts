@@ -6,6 +6,8 @@
  *  - deactivation errors are reported (alarm-set and alarm-delete)
  *  - states still pending after one acknowledgement stop the update (came/went acknowledged separately)
  *  - a failure after the new _type was written is reported as an incomplete configuration
+ *  - an alert in alarm whose class acknowledges CAME and WENT separately is refused before acknowledging
+ *  - a failure of only the final activation is reported as such
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -24,6 +26,14 @@ interface SetupOptions {
   ackPossible?: boolean;
   /** _alert_hdl.._ack_possible once _alert_hdl.._ack was written (default false) */
   ackPossibleAfterAck?: boolean;
+  /** _alert_hdl.._act_state (default 0, no alarm) */
+  actState?: number;
+  /** _alert_hdl.._act_range (default 2) */
+  actRange?: number;
+  /** Class of the active range (default 'System1:alert.') */
+  alertClass?: string;
+  /** _alert_class.._ack_type of that class (default 3, CAME or WENT) */
+  classAckType?: number;
   /** Make dpSetWait fail for calls whose first attribute matches */
   failOn?: (attribute: string, value: unknown) => Error | undefined;
 }
@@ -42,6 +52,12 @@ function setup(options: SetupOptions = {}) {
       if (attribute.endsWith(':_alert_hdl.._ack_possible')) {
         return acknowledged() ? (options.ackPossibleAfterAck ?? false) : (options.ackPossible ?? false);
       }
+      if (attribute.endsWith(':_alert_hdl.._act_state')) return options.actState ?? 0;
+      if (attribute.endsWith(':_alert_hdl.._act_range')) return options.actRange ?? 2;
+      if (attribute === `${DPE}:_alert_hdl.${options.actRange ?? 2}._class` || attribute === `${DPE}:_alert_hdl.._class`) {
+        return options.alertClass ?? 'System1:alert.';
+      }
+      if (attribute.endsWith(':_alert_class.._ack_type')) return options.classAckType ?? 3;
       return null;
     }),
     dpSetWait: vi.fn(async (attributes: string | string[], values: unknown) => {
@@ -141,6 +157,89 @@ describe('alarm-set on an alert with unacknowledged states', () => {
   });
 });
 
+describe('alert in alarm with a class that acknowledges CAME and WENT separately', () => {
+  const separate = { alertClass: 'System1:sepack.', classAckType: 4 };
+
+  it('alarm-set refuses before acknowledging while CAME is unacknowledged, and writes nothing', async () => {
+    const { winccoa, writes, call } = setup({ ...separate, actState: 1, ackPossible: true });
+    const result = await call('alarm-set', { config: { ...forceConfig, acknowledge: true } });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('is in alarm and its alert class (System1:sepack.) acknowledges CAME and WENT separately');
+    expect(result.message).toContain('Nothing was acknowledged or changed');
+    expect(writes).toEqual([]);
+    expect(winccoa.dpGet).toHaveBeenCalledWith(`${DPE}:_alert_hdl.2._class`);
+    expect(winccoa.dpGet).toHaveBeenCalledWith('System1:sepack.:_alert_class.._ack_type');
+  });
+
+  it('alarm-set refuses while CAME is acknowledged and the value is still in alarm (_ack_possible false)', async () => {
+    const { writes, call } = setup({ ...separate, actState: 2, ackPossible: false });
+    const result = await call('alarm-set', { config: forceConfig });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('refuses to change the alert until the alarm has gone');
+    expect(writes).toEqual([]);
+  });
+
+  it('reads the class of the active range', async () => {
+    const { winccoa, call } = setup({ ...separate, actState: 2, actRange: 3 });
+    const result = await call('alarm-set', { config: forceConfig });
+
+    expect(result.error).toBe(true);
+    expect(winccoa.dpGet).toHaveBeenCalledWith(`${DPE}:_alert_hdl.3._class`);
+  });
+
+  it('reads _alert_hdl.._class for a binary alert', async () => {
+    const { winccoa, call } = setup({
+      ...separate,
+      actState: 2,
+      alertType: DpConfigType.DPCONFIG_ALERT_BINARYSIGNAL
+    });
+    const result = await call('alarm-set', { config: forceConfig });
+
+    expect(result.error).toBe(true);
+    expect(winccoa.dpGet).toHaveBeenCalledWith(`${DPE}:_alert_hdl.._class`);
+  });
+
+  it('alarm-set goes ahead once the alarm has gone (CAME and WENT pending): one acknowledgement is enough', async () => {
+    const { writes, call } = setup({ ...separate, actState: 4, ackPossible: true });
+    const result = await call('alarm-set', { config: { ...forceConfig, acknowledge: true } });
+
+    expect(result.success).toBe(true);
+    expect(attrs(writes)[0]).toBe('_alert_hdl.._ack');
+  });
+
+  it('alarm-set goes ahead for an alert in alarm whose class does not acknowledge separately', async () => {
+    const { writes, call } = setup({ actState: 1, ackPossible: true, classAckType: 3 });
+    const result = await call('alarm-set', { config: { ...forceConfig, acknowledge: true } });
+
+    expect(result.success).toBe(true);
+    expect(attrs(writes)[0]).toBe('_alert_hdl.._ack');
+  });
+
+  it('alarm-set goes ahead when the class cannot be read (the update reports its own errors)', async () => {
+    const { winccoa, call } = setup({ ...separate, actState: 2 });
+    const dpGet = winccoa.dpGet.getMockImplementation()!;
+    winccoa.dpGet.mockImplementation(async (attribute: string) => {
+      if (attribute.endsWith(':_alert_class.._ack_type')) throw new Error('no read access');
+      return dpGet(attribute);
+    });
+    const result = await call('alarm-set', { config: forceConfig });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('alarm-delete refuses before acknowledging, and writes nothing', async () => {
+    const { writes, call } = setup({ ...separate, actState: 1, ackPossible: true });
+    const result = await call('alarm-delete', { dpe: DPE });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('refuses to delete the alert until the alarm has gone');
+    expect(result.message).toContain('Nothing was acknowledged or deleted');
+    expect(writes).toEqual([]);
+  });
+});
+
 describe('alarm-set when the update fails', () => {
   const typeChangeFailed = (attribute: string) =>
     attribute.endsWith(':_alert_hdl.._type') ? new Error('31, Config type change failed') : undefined;
@@ -195,6 +294,50 @@ describe('alarm-set when the update fails', () => {
     expect(result.message).toContain('has an incomplete, inactive alert configuration');
     expect(result.message).toContain('alarm-delete');
     expect(attrs(writes)).not.toContain('_alert_hdl.._active');
+  });
+
+  it('says the configuration was written in full when only the activation fails, and a second attempt works', async () => {
+    let activations = 0;
+    const { writes, call } = setup({
+      failOn: (attribute, value) =>
+        attribute.endsWith(':_alert_hdl.._active') && value === true && activations++ === 0
+          ? new Error('activation failed')
+          : undefined
+    });
+    const result = await call('alarm-set', { config: forceConfig });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('activation failed');
+    expect(result.message).toContain('The new alert configuration was written in full');
+    expect(result.message).toContain('a second attempt worked and the alert is active');
+    expect(result.message).not.toContain('ranges failed');
+    expect(writes.at(-1)).toEqual([`${DPE}:_alert_hdl.._active`, true]);
+  });
+
+  it('says the new configuration is inactive when activating it fails twice', async () => {
+    const { call } = setup({
+      failOn: (attribute, value) =>
+        attribute.endsWith(':_alert_hdl.._active') && value === true ? new Error('activation failed') : undefined
+    });
+    const result = await call('alarm-set', { config: forceConfig });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain('also on a second attempt (activation failed)');
+    expect(result.message).toContain(`${DPE} has the new configuration but is inactive, activate it`);
+    expect(result.message).not.toContain('ranges failed');
+  });
+
+  it('reports the activation failure on an element that had no alert', async () => {
+    const { call } = setup({
+      alertType: DpConfigType.DPCONFIG_NONE,
+      failOn: (attribute, value) =>
+        attribute.endsWith(':_alert_hdl.._active') && value === true ? new Error('activation failed') : undefined
+    });
+    const result = await call('alarm-set', { config: { dpe: DPE, direction: 'ASC', thresholds: [80] } });
+
+    expect(result.error).toBe(true);
+    expect(result.message).toContain(`${DPE} has the new configuration but is inactive`);
+    expect(result.message).not.toContain('incomplete');
   });
 
   it('reports when turning the alert back on fails too', async () => {

@@ -218,6 +218,27 @@ export enum DpAlertAckType {
 }
 
 /**
+ * Alert states (_alert_hdl.._act_state) used by the alarm tools
+ */
+export enum DpAlertState {
+  /** No alarm pending */
+  DPATTR_ALERTSTATE_NONE = 0,
+  /** CAME, not acknowledged */
+  DPATTR_ALERTSTATE_APP_NOT_ACK = 1,
+  /** CAME, acknowledged (the value is still in the alarm range) */
+  DPATTR_ALERTSTATE_APP_ACK = 2
+}
+
+/**
+ * Alert class acknowledgement types (_alert_class.._ack_type) used by the alarm tools.
+ * The values are the positions in the PARA alert class panel, counted from 0.
+ */
+export enum DpAlertClassAckType {
+  /** "CAME and WENT must be acknowledged separately" */
+  CAME_AND_WENT_SEPARATELY = 4
+}
+
+/**
  * Alert Range Types
  */
 export enum DpAlertRangeType {
